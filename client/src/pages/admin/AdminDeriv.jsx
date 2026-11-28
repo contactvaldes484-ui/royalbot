@@ -631,8 +631,8 @@ export default function AdminDeriv() {
 
       {/* ── TAB 3 : CONFIGURATION PARRAINAGE DERIV ─────────────────────── */}
       {activeTab === 'settings' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        <Card className="bg-slate-900/80 border-slate-800 xl:col-span-5">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <Card className="bg-slate-900/80 border-slate-800 lg:col-span-5 order-2 lg:order-1">
           <CardHeader>
             <CardTitle className="text-base text-white">Lien de Parrainage & Affiliation Deriv</CardTitle>
             <CardDescription className="text-xs text-slate-400">
@@ -803,7 +803,7 @@ export default function AdminDeriv() {
         </Card>
 
         {/* Liste des utilisateurs ayant connecté Deriv pour vérifier & valider le parrainage */}
-        <Card className="bg-slate-900/80 border-slate-800 xl:col-span-7">
+        <Card className="bg-slate-900/80 border-slate-800 lg:col-span-7 order-1 lg:order-2">
           <CardHeader>
             <CardTitle className="text-base text-white">Utilisateurs &amp; Validation du Parrainage Deriv</CardTitle>
             <CardDescription className="text-xs text-slate-400">
