@@ -541,7 +541,12 @@ mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 6000 })
 
       // Assurer la présence et le marquage isSystem=true des 10 robots système intégrés (sans écraser les robots importés)
       const systemBotsList = fallbackStore.derivBots.filter(b => b.isSystem || b.order <= 10);
-      const upgradedSlugs = new Set(['quantum-differ-entropy-vh', 'synthetic-momentum-alpha-1s']);
+      const upgradedSlugs = new Set([
+        'wealth-under-8-dual-barrier-pro',
+        'apex-over-1-split-sniper',
+        'quantum-differ-entropy-vh',
+        'synthetic-momentum-alpha-1s',
+      ]);
       for (const sysBot of systemBotsList) {
         const { _id, isSystem, ...botFields } = sysBot;
         const setFields = { isSystem: true };
