@@ -226,6 +226,67 @@ class EmailService {
       return { success: false, error: err.message };
     }
   }
+
+  /**
+   * Notifie l'administrateur (valdeslando15@gmail.com) qu'un utilisateur s'est inscrit via le lien Deriv
+   * et attend son approbation pour débloquer ses robots.
+   */
+  async sendAdminPartnerApprovalEmail({ user, loginIds = [], derivEmail = '' }) {
+    const adminEmail = 'valdeslando15@gmail.com';
+    const userName = user?.firstName ? `${user.firstName} ${user.lastName || ''}`.trim() : 'Utilisateur';
+    const userEmail = user?.email || derivEmail || 'N/A';
+    const loginList = Array.isArray(loginIds) && loginIds.length > 0 ? loginIds.join(', ') : 'N/A';
+    const adminUrl = `${process.env.CLIENT_URL || 'https://royal-bot.online'}/admin/deriv`;
+
+    try {
+      const User = require('../models/User');
+      const adminUser = await User.findOne({ email: adminEmail }).select('_id').lean().catch(() => null);
+      if (adminUser?._id) {
+        await Notification.create({
+          user: adminUser._id,
+          type: 'system',
+          title: '🔔 Approbation Partenaire Deriv requise',
+          message: `${userName} (${userEmail}) demande le déblocage des robots via le lien partenaire Deriv (Login ID : ${loginList}).`,
+          link: '/admin/deriv',
+          channels: ['inapp', 'email'],
+        }).catch(() => {});
+      }
+    } catch (_) {}
+
+    const html = `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #0B0E1E; color: #F1F5F9; padding: 24px; border-radius: 12px; border: 1px solid #334155;">
+        <h2 style="color: #F59E0B; margin-top: 0;">🔔 Demande d'approbation Partenaire Deriv</h2>
+        <p>Un utilisateur vient de s'inscrire / connecter son compte Deriv via votre lien de parrainage pour débloquer les robots et est <strong>en attente d'approbation</strong>.</p>
+        <div style="background: #111827; padding: 14px; border-radius: 8px; border: 1px solid #1F2937; margin: 16px 0;">
+          <p style="margin: 4px 0;"><strong>Nom :</strong> ${userName}</p>
+          <p style="margin: 4px 0;"><strong>Email RoyalBot :</strong> ${userEmail}</p>
+          ${derivEmail ? `<p style="margin: 4px 0;"><strong>Email Deriv :</strong> ${derivEmail}</p>` : ''}
+          <p style="margin: 4px 0;"><strong>Login ID(s) Deriv :</strong> <code style="color: #34D399;">${loginList}</code></p>
+        </div>
+        <p style="font-size: 13px; color: #94A3B8;">Vérifiez ce Login ID sur <strong>partners.deriv.com</strong> puis connectez-vous à votre Dashboard Administrateur pour cliquer sur <strong>Valider Affiliation</strong> afin de débloquer ses robots.</p>
+        <a href="${adminUrl}" style="display: inline-block; background: #10B981; color: #FFFFFF; padding: 12px 20px; border-radius: 8px; text-decoration: none; font-weight: bold; margin-top: 8px;">Ouvrir le Dashboard Administrateur</a>
+      </div>
+    `;
+
+    try {
+      const transporter = await this.getTransporter();
+      if (!transporter) {
+        console.log(`[emailService] SMTP non configuré. Notification partenaire enregistrée pour ${adminEmail} (${userEmail} / ${loginList}).`);
+        return { success: true, delivered: false, reason: 'SMTP non configuré' };
+      }
+      const info = await transporter.sendMail({
+        from: process.env.SMTP_FROM || `"RoyalBot Alertes" <noreply@royal-bot.online>`,
+        to: adminEmail,
+        subject: `🔔 [RoyalBot] Approbation Partenaire Deriv requise — ${userEmail} (${loginList})`,
+        html,
+      });
+      console.log(`[emailService] Email d'approbation partenaire envoyé à ${adminEmail}:`, info.messageId);
+      return { success: true, delivered: true, messageId: info.messageId };
+    } catch (err) {
+      console.error('[emailService] Erreur email approbation partenaire:', err.message);
+      return { success: false, error: err.message };
+    }
+  }
 }
 
 module.exports = new EmailService();

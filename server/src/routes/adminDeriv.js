@@ -220,6 +220,7 @@ router.post('/accounts/:id/toggle-affiliate', async (req, res) => {
     if (!acc) return res.status(404).json({ error: 'Compte introuvable.' });
 
     acc.affiliateVerified = !acc.affiliateVerified;
+    if (acc.affiliateVerified) acc.affiliatePending = false;
     acc.affiliateCheckedAt = new Date();
     if (acc.save) await acc.save();
 
@@ -234,6 +235,13 @@ router.post('/accounts/:id/toggle-affiliate', async (req, res) => {
         if (dbUser.partnerLoginIds.length === 0) dbUser.partnerLocked = false;
       }
       await dbUser.save().catch(() => {});
+    }
+
+    if (acc.affiliateVerified && global.broadcastToUser) {
+      global.broadcastToUser(String(acc.user), {
+        type: 'deriv_plan_activated',
+        message: 'Votre affiliation partenaire Deriv a été validée par l\'administrateur. Vos robots sont débloqués !',
+      });
     }
 
     res.json({ success: true, affiliateVerified: acc.affiliateVerified });

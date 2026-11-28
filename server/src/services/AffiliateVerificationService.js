@@ -15,9 +15,13 @@ class AffiliateVerificationService {
         return { isAffiliated: true, reason: 'Affilié Deriv confirmé via API' };
       }
 
-      // Flux officiel d'inscription partenaire depuis le lien de parrainage RoyalBot
+      // Flux officiel d'inscription partenaire : mise en attente de validation Admin obligatoire (zéro triche)
       if (options?.partnerSignup) {
-        return { isAffiliated: true, reason: 'Compte Partenaire Deriv validé & verrouillé à vie' };
+        return {
+          isAffiliated: false,
+          pending: true,
+          reason: 'Compte enregistré en attente de validation partenaire par l\'administrateur.',
+        };
       }
 
       if (!partnerId) {

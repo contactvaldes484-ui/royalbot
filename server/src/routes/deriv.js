@@ -174,6 +174,7 @@ router.post('/oauth-login', async (req, res) => {
         if (existingNonAff) allowPartnerUnlock = false;
       }
 
+      let hasPendingApproval = false;
       const isDemo = Boolean(authData.is_virtual === 1 || authData.loginid.startsWith('VRT') || String(authData.loginid).startsWith('DOT'));
       const affCheck = await affiliateVerifier.verifyDerivAccount(authData, token, { partnerSignup: allowPartnerUnlock }).catch(() => ({ isAffiliated: false }));
 
@@ -185,12 +186,15 @@ router.post('/oauth-login', async (req, res) => {
         balance: authData.balance !== undefined ? Number(authData.balance) : 0,
         isDemo,
         affiliateVerified: affCheck.isAffiliated,
+        affiliatePending: Boolean(affCheck.pending),
+        affiliateRequestedAt: affCheck.pending ? new Date() : undefined,
         token,
       });
 
-      if (affCheck.isAffiliated) {
+      if (affCheck.isAffiliated || affCheck.pending) {
         newPartnerIds.push(authData.loginid);
         if (authData.email) partnerEmailFound = authData.email;
+        if (affCheck.pending) hasPendingApproval = true;
       }
 
       const safe = acc.toObject ? acc.toObject() : { ...acc };
@@ -205,6 +209,10 @@ router.post('/oauth-login', async (req, res) => {
       if (partnerEmailFound && !user.partnerDerivEmail) user.partnerDerivEmail = partnerEmailFound;
       user.partnerLoginIds = Array.from(new Set([...(user.partnerLoginIds || []), ...newPartnerIds]));
       if (user.save) await user.save().catch(() => {});
+      if (synced.some(a => a.affiliatePending && !a.affiliateVerified)) {
+        const emailService = require('../services/emailService');
+        emailService.sendAdminPartnerApprovalEmail({ user, loginIds: newPartnerIds, derivEmail: partnerEmailFound }).catch(() => {});
+      }
     }
 
     if (synced.length === 0 && rejectedIds.length > 0) {
@@ -316,15 +324,21 @@ router.post('/accounts/connect', authenticate, async (req, res) => {
       balance: authData.balance !== undefined ? Number(authData.balance) : 0,
       isDemo,
       affiliateVerified: affCheck.isAffiliated,
+      affiliatePending: Boolean(affCheck.pending),
+      affiliateRequestedAt: affCheck.pending ? new Date() : undefined,
       token,
     });
 
-    if (affCheck.isAffiliated && dbUser) {
+    if ((affCheck.isAffiliated || affCheck.pending) && dbUser) {
       const ids = Array.from(new Set([...(dbUser.partnerLoginIds || []), authData.loginid]));
       dbUser.partnerLocked = true;
       if (authData.email) dbUser.partnerDerivEmail = authData.email;
       dbUser.partnerLoginIds = ids;
       await dbUser.save().catch(() => {});
+      if (affCheck.pending) {
+        const emailService = require('../services/emailService');
+        emailService.sendAdminPartnerApprovalEmail({ user: dbUser, loginIds: [authData.loginid], derivEmail: authData.email || '' }).catch(() => {});
+      }
     }
 
     const safe = acc.toObject ? acc.toObject() : { ...acc };
@@ -395,10 +409,12 @@ router.post('/accounts/oauth-sync', authenticate, async (req, res) => {
           balance: authData.balance !== undefined ? Number(authData.balance) : 0,
           isDemo,
           affiliateVerified: affCheck.isAffiliated,
+          affiliatePending: Boolean(affCheck.pending),
+          affiliateRequestedAt: affCheck.pending ? new Date() : undefined,
           token,
         });
 
-        if (affCheck.isAffiliated) {
+        if (affCheck.isAffiliated || affCheck.pending) {
           newPartnerIds.push(authData.loginid);
           if (authData.email) partnerEmailFound = authData.email;
         }
@@ -420,6 +436,10 @@ router.post('/accounts/oauth-sync', authenticate, async (req, res) => {
       if (partnerEmailFound && !dbUser.partnerDerivEmail) dbUser.partnerDerivEmail = partnerEmailFound;
       dbUser.partnerLoginIds = Array.from(new Set([...(dbUser.partnerLoginIds || []), ...newPartnerIds]));
       await dbUser.save().catch(() => {});
+      if (synced.some(a => a.affiliatePending && !a.affiliateVerified)) {
+        const emailService = require('../services/emailService');
+        emailService.sendAdminPartnerApprovalEmail({ user: dbUser, loginIds: newPartnerIds, derivEmail: partnerEmailFound }).catch(() => {});
+      }
     }
 
     if (synced.length === 0) {

@@ -820,6 +820,7 @@ export default function AdminDeriv() {
               <div className="flex gap-1.5">
                 {[
                   { id: 'all', label: `Tous (${accounts.length})` },
+                  { id: 'pending', label: `En attente (${accounts.filter(a => a.affiliatePending && !a.affiliateVerified).length})` },
                   { id: 'verified', label: `Validés (${accounts.filter(a => a.affiliateVerified).length})` },
                   { id: 'unverified', label: `Non affiliés (${accounts.filter(a => !a.affiliateVerified).length})` },
                 ].map(f => (
@@ -853,6 +854,7 @@ export default function AdminDeriv() {
                 <tbody className="divide-y divide-slate-800/60 font-mono">
                   {accounts
                     .filter(acc => {
+                      if (referralFilter === 'pending' && !(acc.affiliatePending && !acc.affiliateVerified)) return false
                       if (referralFilter === 'verified' && !acc.affiliateVerified) return false
                       if (referralFilter === 'unverified' && acc.affiliateVerified) return false
                       const q = referralSearch.trim().toLowerCase()
@@ -877,6 +879,10 @@ export default function AdminDeriv() {
                           {acc.affiliateVerified ? (
                             <Badge className="bg-cyan-500/20 text-cyan-300 border-cyan-500/40 flex items-center gap-1 w-fit">
                               <CheckCircle2 className="w-3 h-3" /> Validé
+                            </Badge>
+                          ) : acc.affiliatePending ? (
+                            <Badge className="bg-amber-500/20 text-amber-300 border-amber-500/40 w-fit animate-pulse">
+                              En attente d&apos;approbation
                             </Badge>
                           ) : (
                             <Badge variant="outline" className="text-slate-400 border-slate-700">

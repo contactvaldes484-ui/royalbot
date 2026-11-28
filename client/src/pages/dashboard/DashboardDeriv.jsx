@@ -545,6 +545,11 @@ export default function DashboardDeriv() {
           <div className="mt-4 p-4 rounded-xl bg-amber-950/60 border border-amber-500/40 flex items-start gap-3">
             <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
             <div className="text-sm space-y-2">
+              {selectedAccount?.affiliatePending && !selectedAccount?.affiliateVerified && (
+                <div className="p-2.5 rounded-lg bg-sky-950/70 border border-sky-500/40 text-xs text-sky-200 mb-2">
+                  ⏳ <strong>Demande d&apos;approbation partenaire envoyée !</strong> Votre compte Deriv (<code>{selectedAccount.loginId}</code>) est en attente de vérification par l&apos;administrateur. Dès validation, vos robots seront débloqués automatiquement.
+                </div>
+              )}
               <span className="font-bold text-amber-200">
                 {freeTrialActiveGlobal ? "Période d'essai gratuit expirée :" : "Abonnement ou Compte Partenaire requis :"}
               </span>

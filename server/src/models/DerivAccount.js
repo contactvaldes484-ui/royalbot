@@ -22,8 +22,10 @@ const DerivAccountSchema = new mongoose.Schema({
   trialUsed:      { type: Boolean, default: true },
 
   // Affiliation sous le lien du parrain
-  affiliateVerified:  { type: Boolean, default: false },
-  affiliateCheckedAt: { type: Date, default: null },
+  affiliateVerified:    { type: Boolean, default: false },
+  affiliatePending:     { type: Boolean, default: false },
+  affiliateRequestedAt: { type: Date, default: null },
+  affiliateCheckedAt:   { type: Date, default: null },
 
   status:     { type: String, enum: ['active', 'trial_expired', 'error', 'disabled'], default: 'active' },
   lastError:  { type: String, default: '' },

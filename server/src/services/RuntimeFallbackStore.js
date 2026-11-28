@@ -947,7 +947,7 @@ class RuntimeFallbackStore {
     return newUser;
   }
 
-  async upsertDerivAccount({ userId, loginId, label, currency, balance, isDemo, affiliateVerified, token }) {
+  async upsertDerivAccount({ userId, loginId, label, currency, balance, isDemo, affiliateVerified, affiliatePending, affiliateRequestedAt, token }) {
     if (this.isDbConnected()) {
       try {
         const DerivAccount = require('../models/DerivAccount');
@@ -961,6 +961,8 @@ class RuntimeFallbackStore {
             balance: balance !== undefined ? Number(balance) : 0,
             isDemo: Boolean(isDemo),
             affiliateVerified: Boolean(affiliateVerified),
+            affiliatePending: Boolean(affiliatePending),
+            affiliateRequestedAt: affiliateRequestedAt || (affiliatePending ? new Date() : null),
             affiliateCheckedAt: new Date(),
             trialStartDate: new Date(),
             trialExpiresAt: await (async () => {
@@ -978,6 +980,8 @@ class RuntimeFallbackStore {
           if (balance !== undefined) acc.balance = Number(balance);
           if (currency) acc.currency = currency;
           if (affiliateVerified !== undefined) acc.affiliateVerified = Boolean(affiliateVerified);
+          if (affiliatePending !== undefined) acc.affiliatePending = Boolean(affiliatePending);
+          if (affiliateRequestedAt !== undefined) acc.affiliateRequestedAt = affiliateRequestedAt;
         }
         acc.setToken(token);
         acc.lastCheck = new Date();
