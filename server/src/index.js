@@ -542,6 +542,7 @@ mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 6000 })
       // Assurer la présence et le marquage isSystem=true des 10 robots système intégrés (sans écraser les robots importés)
       const systemBotsList = fallbackStore.derivBots.filter(b => b.isSystem || b.order <= 10);
       const upgradedSlugs = new Set([
+        'unicorn-only-up-down-binarybot-vh-031126-8514',
         'wealth-under-8-dual-barrier-pro',
         'apex-over-1-split-sniper',
         'quantum-differ-entropy-vh',
@@ -551,6 +552,9 @@ mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 6000 })
         const { _id, isSystem, ...botFields } = sysBot;
         const setFields = { isSystem: true };
         if (upgradedSlugs.has(sysBot.slug)) {
+          setFields.contractType = botFields.contractType;
+          setFields.strategyType = botFields.strategyType;
+          setFields.symbols = botFields.symbols;
           setFields.defaultSettings = botFields.defaultSettings;
           setFields.parsedLogic = botFields.parsedLogic;
           setFields.description = botFields.description;
@@ -568,26 +572,6 @@ mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 6000 })
           console.warn(`⚠️ DerivBot upsert [${sysBot.slug}]:`, err.message);
         });
       }
-
-      // Synchroniser les paramètres avancés (Virtual Hook & Martingale progressive) pour les robots en base
-      await DerivBot.updateMany(
-        { name: /Unicorn/i },
-        {
-          $set: {
-            'defaultSettings.virtualHook': {
-              enabled: true,
-              trigger: 3,
-              startWhen: 'loss',
-              stake: 0.5,
-            },
-            'defaultSettings.martiStart': 3,
-            'defaultSettings.martiFactor': 0.45,
-            'defaultSettings.martingaleMultiplier': 1.45,
-            'defaultSettings.martingaleEnabled': true,
-            'defaultSettings.maxMartingaleSteps': 12,
-          }
-        }
-      ).catch(() => {});
     } catch (e) {
       console.warn('⚠️  Deriv init error (non-critical):', e.message);
     }
