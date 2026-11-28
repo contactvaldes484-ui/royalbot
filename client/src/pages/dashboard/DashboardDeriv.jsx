@@ -610,7 +610,7 @@ export default function DashboardDeriv() {
                     <span className={`w-2.5 h-2.5 rounded-full ${acc.isDemo ? 'bg-amber-400' : 'bg-emerald-400'}`} />
                     <span>{acc.isDemo ? 'Compte Démo' : 'Compte Réel'} ({acc.loginId})</span>
                     <span className="font-mono text-white font-black text-xs bg-slate-900 px-2 py-0.5 rounded border border-slate-800">
-                      ${Number(acc.balance || 0).toFixed(2)}
+                      {Number(acc.balance || 0).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} XAF
                     </span>
                   </button>
                 )

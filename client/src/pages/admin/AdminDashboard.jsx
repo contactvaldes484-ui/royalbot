@@ -1956,7 +1956,6 @@ export function AdminRevenue() {
               >
                 <option value="XAF">XAF</option>
                 <option value="XOF">XOF</option>
-                <option value="USD">USD</option>
               </select>
             </div>
             <Button type="submit" disabled={withdrawing} className="h-9 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs">
@@ -2797,7 +2796,7 @@ export function AdminSettings() {
     ikeepayEnabled: false,
     ikeepayPublicKey: '',
     ikeepaySecretKey: '',
-    ikeepayCurrency: 'USD',
+    ikeepayCurrency: 'XAF',
     binanceRobotsPublicEnabled: false,
     bybitRobotsPublicEnabled: false,
     aiScannerUrl: 'https://tradingkit.com/',
@@ -3635,7 +3634,6 @@ export function AdminSettings() {
                   >
                     <option value="XAF">XAF (Franc CFA CEMAC)</option>
                     <option value="XOF">XOF (Franc CFA UEMOA)</option>
-                    <option value="USD">USD ($)</option>
                   </select>
                   <p className="text-[10px] text-muted-foreground mt-1">
                     Devise envoyée au tunnel de paiement iKeePay (défaut : XAF).

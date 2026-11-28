@@ -19,9 +19,10 @@ function formatDate(d) {
   return new Date(d).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' })
 }
 
-function formatMoney(amount, currency = 'USD') {
+function formatMoney(amount, currency = 'XAF') {
   if (!amount) return '—'
-  return `$${amount.toFixed ? amount.toFixed(2) : amount}`
+  const cur = !currency || currency === 'USD' || currency === '$' ? 'XAF' : currency
+  return `${Number(amount).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} ${cur}`
 }
 
 function statusBadge(status) {

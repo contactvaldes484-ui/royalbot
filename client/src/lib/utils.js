@@ -5,9 +5,10 @@ export function cn(...inputs) {
   return twMerge(clsx(inputs))
 }
 
-export function formatCurrency(amount, currency = 'USD') {
+export function formatCurrency(amount, currency = 'XAF') {
   const num = Number(amount) || 0
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(num)
+  const cur = !currency || currency === 'USD' || currency === '$' ? 'XAF' : currency
+  return `${num.toLocaleString('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ${cur}`
 }
 
 export function formatPercent(value) {
