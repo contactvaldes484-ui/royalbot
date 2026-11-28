@@ -223,6 +223,19 @@ router.post('/accounts/:id/toggle-affiliate', async (req, res) => {
     acc.affiliateCheckedAt = new Date();
     if (acc.save) await acc.save();
 
+    const User = require('../models/User');
+    const dbUser = await User.findById(acc.user).catch(() => null);
+    if (dbUser) {
+      if (acc.affiliateVerified) {
+        dbUser.partnerLocked = true;
+        dbUser.partnerLoginIds = Array.from(new Set([...(dbUser.partnerLoginIds || []), acc.loginId]));
+      } else {
+        dbUser.partnerLoginIds = (dbUser.partnerLoginIds || []).filter(id => id !== acc.loginId);
+        if (dbUser.partnerLoginIds.length === 0) dbUser.partnerLocked = false;
+      }
+      await dbUser.save().catch(() => {});
+    }
+
     res.json({ success: true, affiliateVerified: acc.affiliateVerified });
   } catch (err) {
     res.status(500).json({ error: err.message });
