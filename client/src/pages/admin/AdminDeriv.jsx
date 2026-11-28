@@ -19,6 +19,8 @@ export default function AdminDeriv() {
   const [activeTab, setActiveTab] = useState(initialTab) // 'bots' | 'builder' | 'accounts' | 'settings'
   const [bots, setBots] = useState([])
   const [accounts, setAccounts] = useState([])
+  const [referralSearch, setReferralSearch] = useState('')
+  const [referralFilter, setReferralFilter] = useState('all')
   const [stats, setStats] = useState(null)
   const [settings, setSettings] = useState(null)
   const [derivBotBuilderEnabled, setDerivBotBuilderEnabled] = useState(true)
@@ -629,7 +631,8 @@ export default function AdminDeriv() {
 
       {/* ── TAB 3 : CONFIGURATION PARRAINAGE DERIV ─────────────────────── */}
       {activeTab === 'settings' && (
-        <Card className="bg-slate-900/80 border-slate-800 max-w-xl">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <Card className="bg-slate-900/80 border-slate-800 xl:col-span-5">
           <CardHeader>
             <CardTitle className="text-base text-white">Lien de Parrainage & Affiliation Deriv</CardTitle>
             <CardDescription className="text-xs text-slate-400">
@@ -798,6 +801,118 @@ export default function AdminDeriv() {
             </form>
           </CardContent>
         </Card>
+
+        {/* Liste des utilisateurs ayant connecté Deriv pour vérifier & valider le parrainage */}
+        <Card className="bg-slate-900/80 border-slate-800 xl:col-span-7">
+          <CardHeader>
+            <CardTitle className="text-base text-white">Utilisateurs &amp; Validation du Parrainage Deriv</CardTitle>
+            <CardDescription className="text-xs text-slate-400">
+              Retrouvez ici tous les utilisateurs ayant connecté un compte Deriv et validez ou révoquez leur affiliation en 1 clic.
+            </CardDescription>
+            <div className="flex flex-col sm:flex-row gap-2 pt-2">
+              <Input
+                type="text"
+                placeholder="Rechercher par email, nom ou Login ID..."
+                value={referralSearch}
+                onChange={(e) => setReferralSearch(e.target.value)}
+                className="bg-slate-950 border-slate-700 text-white text-xs h-8 flex-1"
+              />
+              <div className="flex gap-1.5">
+                {[
+                  { id: 'all', label: `Tous (${accounts.length})` },
+                  { id: 'verified', label: `Validés (${accounts.filter(a => a.affiliateVerified).length})` },
+                  { id: 'unverified', label: `Non affiliés (${accounts.filter(a => !a.affiliateVerified).length})` },
+                ].map(f => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setReferralFilter(f.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                      referralFilter === f.id
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-950 text-slate-400 border border-slate-800 hover:text-white'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="text-slate-400 border-b border-slate-800">
+                  <tr>
+                    <th className="pb-2.5">Utilisateur</th>
+                    <th className="pb-2.5">Login ID</th>
+                    <th className="pb-2.5">Statut</th>
+                    <th className="pb-2.5 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60 font-mono">
+                  {accounts
+                    .filter(acc => {
+                      if (referralFilter === 'verified' && !acc.affiliateVerified) return false
+                      if (referralFilter === 'unverified' && acc.affiliateVerified) return false
+                      const q = referralSearch.trim().toLowerCase()
+                      if (!q) return true
+                      const fullName = `${acc.user?.firstName || ''} ${acc.user?.lastName || ''}`.toLowerCase()
+                      const email = (acc.user?.email || '').toLowerCase()
+                      const login = (acc.loginId || '').toLowerCase()
+                      return fullName.includes(q) || email.includes(q) || login.includes(q)
+                    })
+                    .map(acc => (
+                      <tr key={acc._id}>
+                        <td className="py-2.5">
+                          <div className="font-bold text-white font-sans">
+                            {acc.user?.firstName} {acc.user?.lastName}
+                          </div>
+                          <div className="text-[11px] text-slate-400">{acc.user?.email}</div>
+                        </td>
+                        <td className="py-2.5 font-bold text-slate-300">
+                          {acc.loginId} {acc.isDemo && <span className="text-[10px] text-amber-400">(DEMO)</span>}
+                        </td>
+                        <td className="py-2.5">
+                          {acc.affiliateVerified ? (
+                            <Badge className="bg-cyan-500/20 text-cyan-300 border-cyan-500/40 flex items-center gap-1 w-fit">
+                              <CheckCircle2 className="w-3 h-3" /> Validé
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline" className="text-slate-400 border-slate-700">
+                              Non affilié
+                            </Badge>
+                          )}
+                        </td>
+                        <td className="py-2.5 text-right">
+                          <Button
+                            size="sm"
+                            variant={acc.affiliateVerified ? 'outline' : 'default'}
+                            onClick={() => handleToggleAffiliate(acc._id)}
+                            className={`h-7 text-[11px] ${
+                              acc.affiliateVerified
+                                ? 'border-rose-500/40 text-rose-300 hover:bg-rose-950/40'
+                                : 'bg-emerald-600 hover:bg-emerald-500 text-white font-bold'
+                            }`}
+                          >
+                            {acc.affiliateVerified ? 'Révoquer' : 'Valider Affiliation'}
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  {accounts.length === 0 && (
+                    <tr>
+                      <td colSpan="4" className="py-6 text-center text-slate-500 font-sans">
+                        Aucun compte Deriv connecté pour le moment.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+        </div>
       )}
 
       {/* ── MODAL : AJOUT / ÉDITION DE ROBOT DERIV ─────────────────────── */}
