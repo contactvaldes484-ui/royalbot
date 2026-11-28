@@ -338,8 +338,8 @@ const useStore = create((set, get) => ({
               ? '🟢 Contrat Deriv Gagné (+)'
               : '🔴 Contrat Deriv Perdu (−)',
           message: isFailed
-            ? `${trade.symbol} · ${Number(trade.stake || 0).toFixed(2)} XAF remboursé (lancée après arrêt)`
-            : `${trade.symbol} · ${isWon ? '+' : ''}${Number(trade.profit || 0).toFixed(2)} XAF`,
+            ? `${trade.symbol} · $${Number(trade.stake || 0).toFixed(2)} remboursé (lancée après arrêt)`
+            : `${trade.symbol} · ${isWon ? '+' : ''}${Number(trade.profit || 0).toFixed(2)}$`,
         })
         break
       }
@@ -347,7 +347,7 @@ const useStore = create((set, get) => ({
         get().addNotification?.({
           type: 'success',
           title: '🎯 Take Profit Atteint !',
-          message: `Robot Deriv arrêté avec succès : +${Number(msg.profit || 0).toFixed(2)} XAF`,
+          message: `Robot Deriv arrêté avec succès : +${Number(msg.profit || 0).toFixed(2)}$`,
         })
         break
       }
@@ -355,7 +355,7 @@ const useStore = create((set, get) => ({
         get().addNotification?.({
           type: 'warning',
           title: '🛑 Stop Loss Déclenché',
-          message: `Robot Deriv protégé par le Stop Loss : -${Math.abs(Number(msg.loss || 0)).toFixed(2)} XAF`,
+          message: `Robot Deriv protégé par le Stop Loss : -${Math.abs(Number(msg.loss || 0)).toFixed(2)}$`,
         })
         break
       }

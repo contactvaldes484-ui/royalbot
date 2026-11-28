@@ -572,7 +572,7 @@ export default function AdminDeriv() {
                       <td className="py-3 font-bold text-slate-300">
                         {acc.loginId} {acc.isDemo && <span className="text-[10px] text-amber-400">(DEMO)</span>}
                       </td>
-                      <td className="py-3 text-emerald-400 font-bold">{Number(acc.balance || 0).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} XAF</td>
+                      <td className="py-3 text-emerald-400 font-bold">${Number(acc.balance || 0).toFixed(2)}</td>
                       <td className="py-3">
                         {acc.isTrialValid ? (
                           <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-500/40">
