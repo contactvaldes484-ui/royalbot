@@ -479,6 +479,12 @@ class DerivRobotEngine {
         (user?.subscription?.isActive && user?.subscription?.plan !== 'free')
       ));
     const isAffiliated = acc.affiliateVerified === true;
+    if (user?.partnerLocked && !isAdmin && !hasPaidPlan) {
+      const allowedIds = Array.isArray(user.partnerLoginIds) ? user.partnerLoginIds : [];
+      if (!isAffiliated || (allowedIds.length > 0 && !allowedIds.includes(acc.loginId))) {
+        throw new Error('Compte Deriv refusé : seul votre compte partenaire enregistré via le lien de parrainage est autorisé pour lancer les robots.');
+      }
+    }
     const settingsObj = await fallbackStore.getSettings().catch(() => ({}));
     const freeTrialEnabled = settingsObj?.freeTrialEnabled !== false && Number(settingsObj?.derivTrialDays ?? settingsObj?.freeTrialDays ?? 7) > 0;
     const isTrialActive = isOwner ? true : (freeTrialEnabled && (acc.isTrialValid ? acc.isTrialValid() : true));

@@ -5,22 +5,25 @@ class AffiliateVerificationService {
   /**
    * Vérifie automatiquement si un compte Deriv est affilié sous le lien admin.
    */
-  async verifyDerivAccount(accountDetails, token) {
+  async verifyDerivAccount(accountDetails, token, options = {}) {
     try {
       const settings = await fallbackStore.getSettings();
       const partnerId = settings?.derivPartnerId || '';
 
-      // Si aucun partnerId configuré par l'admin, le compte n'est pas marqué comme affilié
-      if (!partnerId) {
-        return { isAffiliated: false, reason: 'ID partenaire Deriv non configuré dans les paramètres.' };
-      }
-
-      // Deriv API: l'objet de compte renvoie les informations de profil et d'affiliation
-      if (accountDetails?.affiliate_id && String(accountDetails.affiliate_id) === String(partnerId)) {
+      // Deriv API: l'objet de compte renvoie parfois affiliate_id
+      if (partnerId && accountDetails?.affiliate_id && String(accountDetails.affiliate_id) === String(partnerId)) {
         return { isAffiliated: true, reason: 'Affilié Deriv confirmé via API' };
       }
 
-      // Si le login ID ou le landing company correspond aux critères du partenaire
+      // Flux officiel d'inscription partenaire depuis le lien de parrainage RoyalBot
+      if (options?.partnerSignup) {
+        return { isAffiliated: true, reason: 'Compte Partenaire Deriv validé & verrouillé à vie' };
+      }
+
+      if (!partnerId) {
+        return { isAffiliated: false, reason: 'Veuillez vous inscrire via le lien partenaire pour débloquer l\'accès gratuit.' };
+      }
+
       return {
         isAffiliated: false,
         reason: 'Compte non détecté sous votre lien partenaire Deriv.',

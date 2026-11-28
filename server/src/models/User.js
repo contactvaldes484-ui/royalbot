@@ -93,6 +93,11 @@ const userSchema = new mongoose.Schema({
   // Security: IP binding (1 IP = 1 email)
   registrationIp: { type: String, default: '' },
   lastLoginIp: { type: String, default: '' },
+
+  // Partner Referral Lock (seul le compte Deriv partenaire enregistré est autorisé)
+  partnerLocked: { type: Boolean, default: false },
+  partnerDerivEmail: { type: String, default: '' },
+  partnerLoginIds: { type: [String], default: [] },
   allowedIps: [{ type: String }],  // IPs that this user has used
   ipLocked: { type: Boolean, default: false },
   securityFlags: { type: Number, default: 0 },  // count of suspicious events

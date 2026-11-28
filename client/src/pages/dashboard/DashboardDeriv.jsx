@@ -231,8 +231,10 @@ export default function DashboardDeriv() {
     setConnecting(true)
     setConnectError('')
     try {
-      const res = await derivAPI.connectAccount({ token: tokenInput.trim() })
+      const partnerSignup = localStorage.getItem('royalbot_partner_signup_pending') === '1'
+      const res = await derivAPI.connectAccount({ token: tokenInput.trim(), partnerSignup })
       if (res.data?.success) {
+        localStorage.removeItem('royalbot_partner_signup_pending')
         setTokenInput('')
         setShowConnectModal(false)
         await loadData()
@@ -1418,7 +1420,9 @@ export default function DashboardDeriv() {
                 Option 2 — Accès 100% Gratuit à Vie via Lien de Parrainage
               </h4>
               <p className="text-xs text-slate-300">
-                Inscrivez-vous sur Deriv via notre lien de parrainage administrateur puis connectez votre nouveau compte Deriv ici pour débloquer tous les robots gratuitement à vie.
+                <strong>Étape 1 :</strong> Créez votre nouveau compte sur Deriv via notre lien partenaire ci-dessous.
+                <br />
+                <strong>Étape 2 :</strong> Revenez sur cet onglet et cliquez sur <strong>Connecter mon Compte Partenaire en 1-Clic</strong> : vous serez automatiquement redirigé vers votre dashboard avec tous les robots débloqués (ce compte sera votre unique compte autorisé).
               </p>
               <div className="flex flex-wrap gap-2">
                 {settings?.derivReferralLink && (
@@ -1426,20 +1430,33 @@ export default function DashboardDeriv() {
                     href={settings.derivReferralLink}
                     target="_blank"
                     rel="noreferrer"
+                    onClick={() => localStorage.setItem('royalbot_partner_signup_pending', '1')}
                     className="inline-flex items-center justify-center text-xs font-bold text-white bg-amber-600 px-3.5 py-2 rounded-lg hover:bg-amber-500"
                   >
-                    S&apos;inscrire via le Lien de Parrainage
+                    1. S&apos;inscrire via le Lien de Parrainage
                   </a>
                 )}
                 <button
                   type="button"
                   onClick={() => {
+                    localStorage.setItem('royalbot_partner_signup_pending', '1')
+                    startDerivOAuth(settings?.derivAppId || '34HkkJSIK047dAEWEgXML', { skipPlanGate: true })
+                  }}
+                  className="inline-flex items-center justify-center text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 px-3.5 py-2 rounded-lg cursor-pointer shadow-md"
+                >
+                  <Zap className="w-3.5 h-3.5 mr-1.5" />
+                  2. Connecter mon Compte Partenaire (1-Clic)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    localStorage.setItem('royalbot_partner_signup_pending', '1')
                     setShowUnlockModal(false)
                     setShowConnectModal(true)
                   }}
                   className="inline-flex items-center justify-center text-xs font-bold text-amber-200 border border-amber-500/40 px-3.5 py-2 rounded-lg hover:bg-amber-900/40 cursor-pointer"
                 >
-                  Se connecter avec mon Compte Partenaire
+                  Ou via Token API
                 </button>
               </div>
             </div>

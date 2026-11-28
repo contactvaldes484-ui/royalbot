@@ -151,10 +151,31 @@ router.post('/oauth-login', async (req, res) => {
       }
     }
 
+    const partnerSignup = Boolean(req.body?.partnerSignup);
+    const DerivAccount = require('../models/DerivAccount');
     const synced = [];
+    const rejectedIds = [];
+    const newPartnerIds = [];
+    let partnerEmailFound = '';
+
     for (const { token, cur, authData } of verifiedItems) {
+      if (user?.partnerLocked) {
+        const allowedIds = Array.isArray(user.partnerLoginIds) ? user.partnerLoginIds : [];
+        const sameEmail = user.partnerDerivEmail && authData.email && user.partnerDerivEmail.toLowerCase() === authData.email.toLowerCase();
+        if (!allowedIds.includes(authData.loginid) && !sameEmail) {
+          rejectedIds.push(authData.loginid);
+          continue;
+        }
+      }
+
+      let allowPartnerUnlock = partnerSignup;
+      if (allowPartnerUnlock && !user?.partnerLocked) {
+        const existingNonAff = await DerivAccount.findOne({ loginId: authData.loginid, affiliateVerified: false }).lean().catch(() => null);
+        if (existingNonAff) allowPartnerUnlock = false;
+      }
+
       const isDemo = Boolean(authData.is_virtual === 1 || authData.loginid.startsWith('VRT') || String(authData.loginid).startsWith('DOT'));
-      const affCheck = await affiliateVerifier.verifyDerivAccount(authData, token).catch(() => ({ isAffiliated: true }));
+      const affCheck = await affiliateVerifier.verifyDerivAccount(authData, token, { partnerSignup: allowPartnerUnlock }).catch(() => ({ isAffiliated: false }));
 
       const acc = await fallbackStore.upsertDerivAccount({
         userId: user._id,
@@ -167,11 +188,29 @@ router.post('/oauth-login', async (req, res) => {
         token,
       });
 
+      if (affCheck.isAffiliated) {
+        newPartnerIds.push(authData.loginid);
+        if (authData.email) partnerEmailFound = authData.email;
+      }
+
       const safe = acc.toObject ? acc.toObject() : { ...acc };
       delete safe.tokenEnc;
       safe.isTrialValid = acc.isTrialValid ? acc.isTrialValid() : true;
       safe.trialDaysRemaining = acc.getTrialDaysRemaining ? acc.getTrialDaysRemaining() : 7;
       synced.push(safe);
+    }
+
+    if (newPartnerIds.length > 0 && user) {
+      user.partnerLocked = true;
+      if (partnerEmailFound && !user.partnerDerivEmail) user.partnerDerivEmail = partnerEmailFound;
+      user.partnerLoginIds = Array.from(new Set([...(user.partnerLoginIds || []), ...newPartnerIds]));
+      if (user.save) await user.save().catch(() => {});
+    }
+
+    if (synced.length === 0 && rejectedIds.length > 0) {
+      return res.status(403).json({
+        error: 'Compte Deriv refusé : vous avez débloqué les robots via le lien de parrainage. Seul votre compte partenaire enregistré est autorisé.',
+      });
     }
 
     const jwtToken = generateToken(user._id);
@@ -232,7 +271,7 @@ router.get('/accounts', authenticate, async (req, res) => {
 router.post('/accounts/connect', authenticate, async (req, res) => {
   const ds = new DerivService({ token: req.body?.token });
   try {
-    const { token, label } = req.body;
+    const { token, label, partnerSignup } = req.body;
     if (!token) return res.status(400).json({ error: 'Token API Deriv requis.' });
 
     const authData = await ds.authorize();
@@ -241,7 +280,32 @@ router.post('/accounts/connect', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Token Deriv invalide ou expiré.' });
     }
 
-    const affCheck = await affiliateVerifier.verifyDerivAccount(authData, token);
+    const User = require('../models/User');
+    const DerivAccount = require('../models/DerivAccount');
+    const dbUser = await User.findById(req.user._id).catch(() => null);
+
+    // Si l'utilisateur est déjà verrouillé sur son compte Partenaire, refuser tout autre compte Deriv
+    if (dbUser?.partnerLocked) {
+      const allowedIds = Array.isArray(dbUser.partnerLoginIds) ? dbUser.partnerLoginIds : [];
+      const sameEmail = dbUser.partnerDerivEmail && authData.email && dbUser.partnerDerivEmail.toLowerCase() === authData.email.toLowerCase();
+      if (!allowedIds.includes(authData.loginid) && !sameEmail) {
+        return res.status(403).json({
+          error: 'Compte Deriv refusé : vous avez débloqué les robots via le lien de parrainage. Seul votre compte partenaire enregistré est autorisé.',
+        });
+      }
+    }
+
+    let isPartnerMode = Boolean(partnerSignup);
+    if (isPartnerMode && !dbUser?.partnerLocked) {
+      const existingNonAff = await DerivAccount.findOne({ loginId: authData.loginid, affiliateVerified: false }).lean().catch(() => null);
+      if (existingNonAff) {
+        return res.status(403).json({
+          error: 'Ce compte Deriv existait déjà sans affiliation partenaire. Veuillez créer un nouveau compte via notre lien de parrainage.',
+        });
+      }
+    }
+
+    const affCheck = await affiliateVerifier.verifyDerivAccount(authData, token, { partnerSignup: isPartnerMode });
     const isDemo = Boolean(authData.is_virtual === 1 || authData.loginid.startsWith('VRT'));
 
     const acc = await fallbackStore.upsertDerivAccount({
@@ -254,6 +318,14 @@ router.post('/accounts/connect', authenticate, async (req, res) => {
       affiliateVerified: affCheck.isAffiliated,
       token,
     });
+
+    if (affCheck.isAffiliated && dbUser) {
+      const ids = Array.from(new Set([...(dbUser.partnerLoginIds || []), authData.loginid]));
+      dbUser.partnerLocked = true;
+      if (authData.email) dbUser.partnerDerivEmail = authData.email;
+      dbUser.partnerLoginIds = ids;
+      await dbUser.save().catch(() => {});
+    }
 
     const safe = acc.toObject ? acc.toObject() : { ...acc };
     delete safe.tokenEnc;
@@ -271,12 +343,20 @@ router.post('/accounts/connect', authenticate, async (req, res) => {
 // Synchronisation multi-comptes Deriv issue de la redirection OAuth (Real + Démo)
 router.post('/accounts/oauth-sync', authenticate, async (req, res) => {
   try {
-    const { accounts = [] } = req.body;
+    const { accounts = [], partnerSignup = false } = req.body;
     if (!Array.isArray(accounts) || accounts.length === 0) {
       return res.status(400).json({ error: 'Aucun compte Deriv transmis pour la synchronisation.' });
     }
 
+    const User = require('../models/User');
+    const DerivAccount = require('../models/DerivAccount');
+    const dbUser = await User.findById(req.user._id).catch(() => null);
+
     const synced = [];
+    const rejectedIds = [];
+    const newPartnerIds = [];
+    let partnerEmailFound = '';
+
     for (const item of accounts) {
       const token = item.token;
       if (!token) continue;
@@ -286,8 +366,26 @@ router.post('/accounts/oauth-sync', authenticate, async (req, res) => {
         const authData = await ds.authorize();
         if (!authData || !authData.loginid) continue;
 
+        // Si l'utilisateur est déjà verrouillé sur son compte Partenaire, refuser tout autre compte Deriv
+        if (dbUser?.partnerLocked) {
+          const allowedIds = Array.isArray(dbUser.partnerLoginIds) ? dbUser.partnerLoginIds : [];
+          const sameEmail = dbUser.partnerDerivEmail && authData.email && dbUser.partnerDerivEmail.toLowerCase() === authData.email.toLowerCase();
+          if (!allowedIds.includes(authData.loginid) && !sameEmail) {
+            rejectedIds.push(authData.loginid);
+            continue;
+          }
+        }
+
+        let allowPartnerUnlock = Boolean(partnerSignup);
+        if (allowPartnerUnlock && !dbUser?.partnerLocked) {
+          const existingNonAff = await DerivAccount.findOne({ loginId: authData.loginid, affiliateVerified: false }).lean().catch(() => null);
+          if (existingNonAff) {
+            allowPartnerUnlock = false;
+          }
+        }
+
         const isDemo = Boolean(authData.is_virtual === 1 || authData.loginid.startsWith('VRT'));
-        const affCheck = await affiliateVerifier.verifyDerivAccount(authData, token).catch(() => ({ isAffiliated: true }));
+        const affCheck = await affiliateVerifier.verifyDerivAccount(authData, token, { partnerSignup: allowPartnerUnlock }).catch(() => ({ isAffiliated: false }));
 
         const acc = await fallbackStore.upsertDerivAccount({
           userId: req.user._id,
@@ -299,6 +397,11 @@ router.post('/accounts/oauth-sync', authenticate, async (req, res) => {
           affiliateVerified: affCheck.isAffiliated,
           token,
         });
+
+        if (affCheck.isAffiliated) {
+          newPartnerIds.push(authData.loginid);
+          if (authData.email) partnerEmailFound = authData.email;
+        }
 
         const safe = acc.toObject ? acc.toObject() : { ...acc };
         delete safe.tokenEnc;
@@ -312,8 +415,18 @@ router.post('/accounts/oauth-sync', authenticate, async (req, res) => {
       }
     }
 
+    if (newPartnerIds.length > 0 && dbUser) {
+      dbUser.partnerLocked = true;
+      if (partnerEmailFound && !dbUser.partnerDerivEmail) dbUser.partnerDerivEmail = partnerEmailFound;
+      dbUser.partnerLoginIds = Array.from(new Set([...(dbUser.partnerLoginIds || []), ...newPartnerIds]));
+      await dbUser.save().catch(() => {});
+    }
+
     if (synced.length === 0) {
-      return res.status(400).json({ error: 'Impossible de synchroniser les comptes Deriv. Tokens invalides ou expirés.' });
+      const msg = rejectedIds.length > 0
+        ? 'Compte Deriv refusé : seul votre compte partenaire enregistré via le lien de parrainage est autorisé dans le système.'
+        : 'Impossible de synchroniser les comptes Deriv. Tokens invalides ou expirés.';
+      return res.status(rejectedIds.length > 0 ? 403 : 400).json({ error: msg });
     }
 
     res.json({ success: true, count: synced.length, accounts: synced });
