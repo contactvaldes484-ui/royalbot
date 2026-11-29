@@ -1085,7 +1085,11 @@ class DerivRobotEngine {
             const hasVh = Boolean(vhConfig?.enabled);
             const vState = this.virtualStates.get(sessionId);
 
+            const isFlatStakeSystemBot =
+              bot?.slug === 'wealth-under-8-dual-barrier-pro' ||
+              bot?.slug === 'apex-over-1-split-sniper';
             const isSplitBot =
+              !isFlatStakeSystemBot &&
               (bot?.strategyType === 'file_custom' || bot?.fileType === 'xml' || bot?.fileType === 'json' || bot?.parsedLogic?.splitRecovery === true) &&
               (updatedSession.contractType === 'DIGITUNDER' || updatedSession.contractType === 'DIGITOVER' || updatedSession.contractType === 'DIGITDIFF');
             const defaultMult = Number(bot?.defaultSettings?.martingaleMultiplier || 1.47);

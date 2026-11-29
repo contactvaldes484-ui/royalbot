@@ -1112,7 +1112,21 @@ class RuntimeFallbackStore {
               seenSlugs.add(item.slug);
             } else if (item && item.slug) {
               const idx = base.findIndex(b => b.slug === item.slug);
-              if (idx !== -1) base[idx] = { ...base[idx], ...item, isSystem: true };
+              if (idx !== -1) {
+                const upgradedSystemSlugs = new Set([
+                  'unicorn-only-up-down-binarybot-vh-031126-8514',
+                  'wealth-under-8-dual-barrier-pro',
+                  'apex-over-1-split-sniper',
+                  'quantum-differ-entropy-vh',
+                  'synthetic-momentum-alpha-1s',
+                ]);
+                if (upgradedSystemSlugs.has(item.slug)) {
+                  // Conserver la dernière stratégie et mise système (ne pas écraser par un ancien deriv_bots.json)
+                  base[idx] = { ...item, ...base[idx], isSystem: true };
+                } else {
+                  base[idx] = { ...base[idx], ...item, isSystem: true };
+                }
+              }
             }
           }
         }
