@@ -542,6 +542,10 @@ mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 6000 })
       // Assurer la présence et le marquage isSystem=true des 10 robots système intégrés (sans écraser les robots importés)
       const systemBotsList = fallbackStore.derivBots.filter(b => b.isSystem || b.order <= 10);
       const upgradedSlugs = new Set([
+        'digit-over-2-sniper',
+        'digit-differ-hunter',
+        'even-odd-quantum-flow',
+        'boom-crash-spiker',
         'unicorn-only-up-down-binarybot-vh-031126-8514',
         'wealth-under-8-dual-barrier-pro',
         'apex-over-1-split-sniper',

@@ -187,15 +187,18 @@ class DerivRobotEngine {
       }
 
       // Récupération dynamique par changement de barrière pour Digit Over 1/2 Sniper natif :
+      // Note : Digit Over 2 Sniper conserve la barrière 2 (70% de réussite, +40% payout) avec Martingale 2.6x
       let effectiveBarrier = baseBarrier;
-      if (inRecovery && bot?.parsedLogic?.recoveryBarrier !== undefined) {
-        effectiveBarrier = Number(bot.parsedLogic.recoveryBarrier);
-      } else if (baseBarrier === 1 && inRecovery) {
-        effectiveBarrier = 3;
-      } else if (baseBarrier <= 2 && consecutiveLosses === 1) {
-        effectiveBarrier = 3;
-      } else if (baseBarrier <= 2 && consecutiveLosses >= 2) {
-        effectiveBarrier = 4;
+      if (bot?.slug !== 'digit-over-2-sniper') {
+        if (inRecovery && bot?.parsedLogic?.recoveryBarrier !== undefined) {
+          effectiveBarrier = Number(bot.parsedLogic.recoveryBarrier);
+        } else if (baseBarrier === 1 && inRecovery) {
+          effectiveBarrier = 3;
+        } else if (baseBarrier <= 2 && consecutiveLosses === 1) {
+          effectiveBarrier = 3;
+        } else if (baseBarrier <= 2 && consecutiveLosses >= 2) {
+          effectiveBarrier = 4;
+        }
       }
 
       const sample25 = lastDigits.slice(-25);
@@ -307,15 +310,25 @@ class DerivRobotEngine {
       const unrecoveredLoss = Number(session?.stats?.unrecoveredLoss || 0);
       const inRecovery = consecutiveLosses >= 1 || unrecoveredLoss > 0.02;
 
-      // Récupération Dual-Barrier (+40% payout à 70% de probabilité sur Under 7 / Over 2) si perte sur DIGITDIFF
+      // Récupération Dual-Barrier filtrée (+40% payout à 70% de probabilité sur Over 2 / Under 7) uniquement sur déséquilibre de digit
       if (inRecovery && bot?.parsedLogic?.splitRecovery) {
-        const useUnder = projectedDigit <= 4;
-        return {
-          shouldTrade: true,
-          contractType: useUnder ? 'DIGITUNDER' : 'DIGITOVER',
-          barrier: useUnder ? 7 : 2,
-          reason: `Quantum Differ Recovery (${useUnder ? 'DIGITUNDER 7' : 'DIGITOVER 2'}, proj=${projectedDigit})`,
-        };
+        if (lastDigit <= 2) {
+          return {
+            shouldTrade: true,
+            contractType: 'DIGITOVER',
+            barrier: 2,
+            reason: `Quantum Differ Recovery (DIGITOVER 2, last=${lastDigit})`,
+          };
+        }
+        if (lastDigit >= 7) {
+          return {
+            shouldTrade: true,
+            contractType: 'DIGITUNDER',
+            barrier: 7,
+            reason: `Quantum Differ Recovery (DIGITUNDER 7, last=${lastDigit})`,
+          };
+        }
+        return { shouldTrade: false };
       }
 
       const sample = lastDigits.slice(-30);
@@ -329,15 +342,12 @@ class DerivRobotEngine {
         }
       }
 
-      // Choisir le chiffre diamétralement opposé à projectedDigit sur le cercle mod-10 ET le plus froid
-      let bestDigit = (projectedDigit + 5) % 10;
+      // Choisir le chiffre réellement le plus froid (fréquence minimale + absence récente + transition faible)
+      let bestDigit = (lastDigit + 5) % 10;
       let minScore = Infinity;
       for (let d = 0; d < 10; d++) {
         if (d === lastDigit || d === projectedDigit) continue;
-        const rawDist = Math.abs(d - projectedDigit);
-        const circleDist = Math.min(rawDist, 10 - rawDist); // 0..5 (5 = opposé exact)
-        const distPenalty = (5 - circleDist) * 6;
-        const score = counts[d] * 3 + trans[d] * 5 + (recent4.includes(d) ? 4 : 0) + distPenalty;
+        const score = counts[d] * 4 + trans[d] * 3 + (recent4.includes(d) ? 5 : 0);
         if (score < minScore) {
           minScore = score;
           bestDigit = d;
@@ -371,11 +381,6 @@ class DerivRobotEngine {
         return { shouldTrade: true, contractType: 'DIGITEVEN', barrier: undefined, reason: `Odd imbalance ${((1 - evenRatio) * 100).toFixed(0)}% -> Rebond Even` };
       }
 
-      // Setup C (Adaptatif basé sur le biais statistique si attente prolongée)
-      if (skippedCount >= 3) {
-        const targetParity = evenRatio >= 0.5 ? 'DIGITODD' : 'DIGITEVEN';
-        return { shouldTrade: true, contractType: targetParity, barrier: undefined, reason: `Statistical parity equilibrium (${(evenRatio * 100).toFixed(0)}% even)` };
-      }
       return { shouldTrade: false };
     }
 
@@ -395,28 +400,12 @@ class DerivRobotEngine {
       const std20 = Math.sqrt(variance20) || 1e-6;
       const zScore = (prices[prices.length - 1] - mean20) / std20;
 
-      // Setup A (Rebond Z-score extrême >= 1.60 + RSI + amorce de retournement sur le dernier tick)
-      if (zScore >= 1.60 && priceDelta < 0 && (rsi === null || rsi >= 65)) {
+      // Setup A (Rebond Z-score extrême >= 1.80 + RSI + amorce de retournement sur le dernier tick)
+      if (zScore >= 1.80 && priceDelta < 0 && (rsi === null || rsi >= 65)) {
         return { shouldTrade: true, contractType: 'PUT', barrier: undefined, reason: `Z-Score Overbought Snapback (z=${zScore.toFixed(2)}, RSI=${rsi ? rsi.toFixed(1) : 'N/A'})` };
       }
-      if (zScore <= -1.60 && priceDelta > 0 && (rsi === null || rsi <= 35)) {
+      if (zScore <= -1.80 && priceDelta > 0 && (rsi === null || rsi <= 35)) {
         return { shouldTrade: true, contractType: 'CALL', barrier: undefined, reason: `Z-Score Oversold Bounce (z=${zScore.toFixed(2)}, RSI=${rsi ? rsi.toFixed(1) : 'N/A'})` };
-      }
-
-      // Setup B (Impulsion Triple-EMA alignée sans sur-extension)
-      if (ema3 && ema8 && ema13 && ema3 > ema8 && ema8 > ema13 && slope3 > 0 && priceDelta > 0 && accel > 0 && zScore < 1.2 && (rsi === null || (rsi >= 50 && rsi <= 72))) {
-        return { shouldTrade: true, contractType: 'CALL', barrier: undefined, reason: `Triple-EMA Impulse CALL (z=${zScore.toFixed(2)}, RSI=${rsi ? rsi.toFixed(1) : 'N/A'})` };
-      }
-      if (ema3 && ema8 && ema13 && ema3 < ema8 && ema8 < ema13 && slope3 < 0 && priceDelta < 0 && accel < 0 && zScore > -1.2 && (rsi === null || (rsi >= 28 && rsi <= 50))) {
-        return { shouldTrade: true, contractType: 'PUT', barrier: undefined, reason: `Triple-EMA Impulse PUT (z=${zScore.toFixed(2)}, RSI=${rsi ? rsi.toFixed(1) : 'N/A'})` };
-      }
-
-      // Setup C (Rebond RSI extrême)
-      if (rsi !== null && rsi >= 82 && priceDelta < 0) {
-        return { shouldTrade: true, contractType: 'PUT', barrier: undefined, reason: `Overbought reversal RSI=${rsi.toFixed(1)}` };
-      }
-      if (rsi !== null && rsi <= 18 && priceDelta > 0) {
-        return { shouldTrade: true, contractType: 'CALL', barrier: undefined, reason: `Oversold reversal RSI=${rsi.toFixed(1)}` };
       }
 
       return { shouldTrade: false };
@@ -581,11 +570,12 @@ class DerivRobotEngine {
       throw new Error(`Solde insuffisant sur ce compte (${acc.loginId} : $${currentBalance.toFixed(2)} USD). Veuillez basculer sur un compte Démo ou approvisionner votre compte.`);
     }
 
-    const virtualHook = overrides.virtualHook || defaultSettings.virtualHook || { enabled: false, trigger: 3, startWhen: 'loss', stake: 0.5 };
+    const isHigherSetupsBot = /Higher\s*setups\s*only/i.test(String(bot?.name || ''));
+    const virtualHook = overrides.virtualHook || defaultSettings.virtualHook || (isHigherSetupsBot ? { enabled: true, trigger: 1, startWhen: 'loss', stake: 0.5 } : { enabled: false, trigger: 3, startWhen: 'loss', stake: 0.5 });
     const martiStart = Number(overrides.martiStart || defaultSettings.martiStart || 1);
     const martiFactor = hasExplicitMartingale
       ? userMartingaleMultiplier
-      : Number(overrides.martiFactor || defaultSettings.martiFactor || userMartingaleMultiplier);
+      : Number(overrides.martiFactor || defaultSettings.martiFactor || (isHigherSetupsBot ? 2.15 : userMartingaleMultiplier));
 
     let resolvedLossFactor = 1;
     if (overrides.lossFactor !== undefined && overrides.lossFactor !== null && !isNaN(Number(overrides.lossFactor))) {
@@ -599,12 +589,12 @@ class DerivRobotEngine {
       maxStake:             Number(overrides.maxStake || defaultSettings.maxStake || 50),
       stopLoss:             Number(overrides.stopLoss || defaultSettings.stopLoss || 20),
       takeProfit:           Number(overrides.takeProfit || defaultSettings.takeProfit || 50),
-      duration:             Number(overrides.duration || defaultSettings.duration || defaultDuration),
+      duration:             isHigherSetupsBot ? 2 : Number(overrides.duration || defaultSettings.duration || defaultDuration),
       durationUnit:         defaultDurationUnit,
       barrier:              needsBarrier ? (overrides.barrier !== undefined ? overrides.barrier : (defaultSettings.barrier !== undefined ? defaultSettings.barrier : '2')) : undefined,
-      martingaleEnabled:    hasExplicitMartingale || Boolean(defaultSettings.martingaleEnabled),
-      martingaleMultiplier: hasExplicitMartingale ? userMartingaleMultiplier : (defaultSettings.martingaleMultiplier || 1),
-      maxMartingaleSteps:   Number(overrides.maxMartingaleSteps || defaultSettings.maxMartingaleSteps || 4),
+      martingaleEnabled:    hasExplicitMartingale || Boolean(defaultSettings.martingaleEnabled) || isHigherSetupsBot,
+      martingaleMultiplier: hasExplicitMartingale ? userMartingaleMultiplier : (defaultSettings.martingaleMultiplier || (isHigherSetupsBot ? 2.15 : 1)),
+      maxMartingaleSteps:   Number(overrides.maxMartingaleSteps || defaultSettings.maxMartingaleSteps || (isHigherSetupsBot ? 5 : 4)),
       martiStart,
       martiFactor,
       virtualHook,

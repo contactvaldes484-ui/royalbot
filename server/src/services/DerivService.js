@@ -150,26 +150,44 @@ class DerivService {
       }
 
       // Fallback sur le WebSocket v3 standard (note: /websockets/v3 requiert un app_id numérique, ex: 1089)
-      if (!targetWsUrl) {
-        const numericAppId = /^\d+$/.test(String(this.appId)) ? String(this.appId) : '1089';
-        let baseWs = (this.customWsUrl || 'wss://ws.derivws.com/websockets/v3').trim();
-        if (baseWs.includes('app_id=')) {
-          baseWs = baseWs.replace(/app_id=[^&]+/, `app_id=${numericAppId}`);
-          targetWsUrl = baseWs;
-        } else {
-          targetWsUrl = `${baseWs.replace(/\/$/, '')}?app_id=${numericAppId}`;
-        }
+      const numericAppId = /^\d+$/.test(String(this.appId)) ? String(this.appId) : '1089';
+      const buildMirrorUrl = (base) => {
+        const clean = String(base).trim();
+        if (clean.includes('app_id=')) return clean.replace(/app_id=[^&]+/, `app_id=${numericAppId}`);
+        return `${clean.replace(/\/$/, '')}?app_id=${numericAppId}`;
+      };
+
+      const candidateUrls = [];
+      if (targetWsUrl) {
+        candidateUrls.push(targetWsUrl, targetWsUrl);
+      } else {
+        const primary = buildMirrorUrl(this.customWsUrl || 'wss://ws.derivws.com/websockets/v3');
+        candidateUrls.push(
+          primary,
+          `wss://green.derivws.com/websockets/v3?app_id=${numericAppId}`,
+          `wss://blue.derivws.com/websockets/v3?app_id=${numericAppId}`,
+          `wss://ws.binaryws.com/websockets/v3?app_id=${numericAppId}`
+        );
       }
 
-      return new Promise((resolve, reject) => {
-        const ws = new WebSocket(targetWsUrl);
+      const wsHeaders = {
+        Origin: 'https://app.deriv.com',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      };
+
+      const connectSingle = (url) => new Promise((resolve, reject) => {
+        let settled = false;
+        const ws = new WebSocket(url, { headers: wsHeaders, handshakeTimeout: 10000 });
         const connectTimeout = setTimeout(() => {
-          try { ws.close(); } catch (_) {}
-          this._connectingPromise = null;
+          if (settled) return;
+          settled = true;
+          try { ws.terminate ? ws.terminate() : ws.close(); } catch (_) {}
           reject(new Error('Deriv WebSocket connection timeout'));
-        }, 12000);
+        }, 11000);
 
         ws.on('open', () => {
+          if (settled) return;
+          settled = true;
           clearTimeout(connectTimeout);
           this._ws = ws;
           this._connectingPromise = null;
@@ -212,10 +230,27 @@ class DerivService {
 
         ws.on('error', (err) => {
           clearTimeout(connectTimeout);
-          this._connectingPromise = null;
-          reject(err);
+          if (!settled) {
+            settled = true;
+            try { ws.terminate ? ws.terminate() : ws.close(); } catch (_) {}
+            reject(err);
+          }
         });
       });
+
+      let lastErr = null;
+      for (let idx = 0; idx < candidateUrls.length; idx++) {
+        try {
+          return await connectSingle(candidateUrls[idx]);
+        } catch (err) {
+          lastErr = err;
+          if (idx < candidateUrls.length - 1) {
+            await new Promise(r => setTimeout(r, 350 * (idx + 1)));
+          }
+        }
+      }
+      this._connectingPromise = null;
+      throw lastErr || new Error('Impossible de se connecter au serveur WebSocket Deriv');
     })();
 
     return this._connectingPromise;
