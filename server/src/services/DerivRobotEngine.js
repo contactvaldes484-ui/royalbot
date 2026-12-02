@@ -571,11 +571,11 @@ class DerivRobotEngine {
     }
 
     const isHigherSetupsBot = /Higher\s*setups\s*only/i.test(String(bot?.name || ''));
-    const virtualHook = overrides.virtualHook || defaultSettings.virtualHook || (isHigherSetupsBot ? { enabled: true, trigger: 1, startWhen: 'loss', stake: 0.5 } : { enabled: false, trigger: 3, startWhen: 'loss', stake: 0.5 });
+    const virtualHook = overrides.virtualHook || (isHigherSetupsBot ? { enabled: true, trigger: 1, startWhen: 'loss', stake: 0.5 } : (defaultSettings.virtualHook || { enabled: false, trigger: 3, startWhen: 'loss', stake: 0.5 }));
     const martiStart = Number(overrides.martiStart || defaultSettings.martiStart || 1);
     const martiFactor = hasExplicitMartingale
       ? userMartingaleMultiplier
-      : Number(overrides.martiFactor || defaultSettings.martiFactor || (isHigherSetupsBot ? 2.15 : userMartingaleMultiplier));
+      : (isHigherSetupsBot ? 2.15 : Number(overrides.martiFactor || defaultSettings.martiFactor || userMartingaleMultiplier));
 
     let resolvedLossFactor = 1;
     if (overrides.lossFactor !== undefined && overrides.lossFactor !== null && !isNaN(Number(overrides.lossFactor))) {
@@ -586,15 +586,15 @@ class DerivRobotEngine {
 
     const settings = {
       initialStake:         initialStakeVal,
-      maxStake:             Number(overrides.maxStake || defaultSettings.maxStake || 50),
+      maxStake:             isHigherSetupsBot ? Math.max(50, Number(overrides.maxStake || defaultSettings.maxStake || 50)) : Number(overrides.maxStake || defaultSettings.maxStake || 50),
       stopLoss:             Number(overrides.stopLoss || defaultSettings.stopLoss || 20),
       takeProfit:           Number(overrides.takeProfit || defaultSettings.takeProfit || 50),
       duration:             isHigherSetupsBot ? 2 : Number(overrides.duration || defaultSettings.duration || defaultDuration),
       durationUnit:         defaultDurationUnit,
       barrier:              needsBarrier ? (overrides.barrier !== undefined ? overrides.barrier : (defaultSettings.barrier !== undefined ? defaultSettings.barrier : '2')) : undefined,
       martingaleEnabled:    hasExplicitMartingale || Boolean(defaultSettings.martingaleEnabled) || isHigherSetupsBot,
-      martingaleMultiplier: hasExplicitMartingale ? userMartingaleMultiplier : (defaultSettings.martingaleMultiplier || (isHigherSetupsBot ? 2.15 : 1)),
-      maxMartingaleSteps:   Number(overrides.maxMartingaleSteps || defaultSettings.maxMartingaleSteps || (isHigherSetupsBot ? 5 : 4)),
+      martingaleMultiplier: hasExplicitMartingale ? userMartingaleMultiplier : (isHigherSetupsBot ? 2.15 : (defaultSettings.martingaleMultiplier || 1)),
+      maxMartingaleSteps:   isHigherSetupsBot ? Math.max(5, Number(overrides.maxMartingaleSteps || defaultSettings.maxMartingaleSteps || 5)) : Number(overrides.maxMartingaleSteps || defaultSettings.maxMartingaleSteps || 4),
       martiStart,
       martiFactor,
       virtualHook,
