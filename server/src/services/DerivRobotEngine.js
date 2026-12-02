@@ -1018,16 +1018,25 @@ class DerivRobotEngine {
         });
       }
 
-      // Attendre résultat du contrat selon la durée réelle
+      // Attendre résultat du contrat selon la durée réelle (2s/tick sur indices classiques, 1s/tick sur 1HZ)
       const durationVal = Number(session.settings.duration) || 1;
       const isSeconds = session.settings.durationUnit === 's';
-      const waitSeconds = isSeconds ? Math.max(3, durationVal + 1) : Math.max(2, Math.ceil(durationVal * 1.5) + 1);
+      const is1Hz = /^1HZ/i.test(String(session.symbol || ''));
+      const tickIntervalSec = is1Hz ? 1.1 : 2.1;
+      const waitSeconds = isSeconds ? Math.max(3, durationVal + 1) : Math.max(2, Math.ceil(durationVal * tickIntervalSec) + 1);
       const activeDs = ds;
       ds = null; // sera fermé après règlement du contrat
 
       setTimeout(async () => {
         try {
-          const status = await activeDs.getContractStatus(buyRes.contract_id).catch(() => null);
+          let status = await activeDs.getContractStatus(buyRes.contract_id).catch(() => null);
+          // Attendre impérativement la clôture réelle du contrat (is_sold === 1 ou status won/lost)
+          let pollAttempts = 0;
+          while (status && !status.is_sold && status.status !== 'won' && status.status !== 'lost' && pollAttempts < 20) {
+            pollAttempts++;
+            await new Promise(r => setTimeout(r, 1000));
+            status = await activeDs.getContractStatus(buyRes.contract_id).catch(() => status);
+          }
           const isWon = status?.status === 'won' || Number(status?.profit) > 0;
 
           // Facteur de perte réel (1.0 par défaut = 100% fidèle au solde réel Deriv)
