@@ -572,7 +572,7 @@ class DerivRobotEngine {
 
     const isHigherSetupsBot = /Higher\s*setups\s*only/i.test(String(bot?.name || ''));
     const virtualHook = overrides.virtualHook || (isHigherSetupsBot ? { enabled: true, trigger: 1, startWhen: 'loss', stake: 0.5 } : (defaultSettings.virtualHook || { enabled: false, trigger: 3, startWhen: 'loss', stake: 0.5 }));
-    const martiStart = Number(overrides.martiStart || defaultSettings.martiStart || 1);
+    const martiStart = hasExplicitMartingale ? Number(overrides.martiStart || 1) : Number(overrides.martiStart || defaultSettings.martiStart || 1);
     const martiFactor = hasExplicitMartingale
       ? userMartingaleMultiplier
       : (isHigherSetupsBot ? 2.15 : Number(overrides.martiFactor || defaultSettings.martiFactor || userMartingaleMultiplier));

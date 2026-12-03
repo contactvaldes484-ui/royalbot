@@ -737,14 +737,20 @@ export default function DashboardBots() {
                   <input
                     type="checkbox"
                     checked={useMartingale}
-                    onChange={e => setUseMartingale(e.target.checked)}
+                    onChange={e => {
+                      const checked = e.target.checked
+                      setUseMartingale(checked)
+                      if (checked && Number(martingaleMultiplier || 0) <= 1) {
+                        setMartingaleMultiplier(2)
+                      }
+                    }}
                     className="rounded accent-emerald-500 w-4 h-4"
                   />
                   <span>Activer le multiplicateur Martingale après perte</span>
                 </label>
                 <p className="text-[11px] text-muted-foreground leading-relaxed">
                   {useMartingale
-                    ? `Si activé : après une perte, le multiplicateur s'applique 1 seule fois (mise : ${(Number(stake || 1) * Number(martingaleMultiplier || 1)).toFixed(2)}). Si ce trade gagne, la mise revient immédiatement au prix initial (${stake || 1}).`
+                    ? `Si activé : après chaque perte, la mise est multipliée par ${Number(martingaleMultiplier || 2)} (mise suivante : ${(Number(stake || 1) * Number(martingaleMultiplier || 2)).toFixed(2)}). Tant que vous perdez, ce multiplicateur s'applique à chaque trade suivant jusqu'au prochain gain, puis retour immédiat à ${stake || 1}.`
                     : 'Martingale désactivée : la mise reste strictement fixe au prix initial (aucune augmentation après perte).'}
                 </p>
 
@@ -753,7 +759,7 @@ export default function DashboardBots() {
                     <div className="flex justify-between items-center mb-1">
                       <label className="font-semibold block text-xs">Multiplicateur Martingale (ex: 2, 3, 5)</label>
                       <span className="text-[11px] font-mono text-emerald-500 font-bold">
-                        {`Mise après perte : ${(Number(stake || 1) * Number(martingaleMultiplier || 1)).toFixed(2)}`}
+                        {`Mise après 1ère perte : ${(Number(stake || 1) * Number(martingaleMultiplier || 2)).toFixed(2)}`}
                       </span>
                     </div>
                     <Input
@@ -764,10 +770,10 @@ export default function DashboardBots() {
                       value={martingaleMultiplier}
                       onChange={e => setMartingaleMultiplier(e.target.value)}
                       className="font-mono text-xs"
-                      placeholder="ex: 5"
+                      placeholder="ex: 2"
                     />
                     <p className="text-[10px] text-muted-foreground mt-1">
-                      {`Appliqué 1 fois après chaque perte. Retour immédiat à ${stake || 1} dès que le trade suivant est gagné.`}
+                      {`Appliqué après chaque perte consécutive jusqu'au prochain gain, puis retour immédiat à ${stake || 1}.`}
                     </p>
                   </div>
                 )}
