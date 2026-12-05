@@ -165,8 +165,8 @@ class DerivRobotEngine {
 
     // ── 1. DIGITOVER (Respect strict des XML importés + Sniper Élite pour les robots natifs) ──
     if (contractType === 'DIGITOVER') {
-      const isDoubleOverFlatBot = /Double\s*Over\s*With\s*analysis/i.test(String(bot?.name || ''));
-      if (isDoubleOverFlatBot) {
+      const isFlatOver1Bot = /Double\s*Over\s*With\s*analysis|Over\s*1\s*under\s*8\s*Recovery/i.test(String(bot?.name || ''));
+      if (isFlatOver1Bot) {
         const sample25 = lastDigits.slice(-25);
         const sample6 = lastDigits.slice(-6);
         const lowCount25 = sample25.filter(d => d <= 1).length;
@@ -177,7 +177,7 @@ class DerivRobotEngine {
             shouldTrade: true,
             contractType: 'DIGITOVER',
             barrier: 1,
-            reason: `Double Over Flat $0.35 Quantum (OVER 1, freq25=${(lowFreq25 * 100).toFixed(0)}%, last=${lastDigit})`,
+            reason: `Flat-Stake Quantum (OVER 1, freq25=${(lowFreq25 * 100).toFixed(0)}%, last=${lastDigit})`,
           };
         }
         return { shouldTrade: false };
@@ -583,18 +583,24 @@ class DerivRobotEngine {
     }
 
     const isDoubleOverFlatBot = /Double\s*Over\s*With\s*analysis/i.test(String(bot?.name || ''));
-    const initialStakeVal = isDoubleOverFlatBot ? 0.35 : Number(overrides.initialStake || defaultSettings.initialStake || (isRunsContract ? 0.35 : 1));
+    const isV2OverUnderFlatBot = /Over\s*1\s*under\s*8\s*Recovery/i.test(String(bot?.name || ''));
+    const isCustomFlatOver1Bot = isDoubleOverFlatBot || isV2OverUnderFlatBot;
+    const initialStakeVal = isDoubleOverFlatBot
+      ? 0.35
+      : (isV2OverUnderFlatBot
+        ? Number(overrides.initialStake || 0.35)
+        : Number(overrides.initialStake || defaultSettings.initialStake || (isRunsContract ? 0.35 : 1)));
     const currentBalance = Number(acc.balance !== undefined ? acc.balance : 0);
     if (currentBalance < initialStakeVal) {
       throw new Error(`Solde insuffisant sur ce compte (${acc.loginId} : $${currentBalance.toFixed(2)} USD). Veuillez basculer sur un compte Démo ou approvisionner votre compte.`);
     }
 
     const isHigherSetupsBot = /Higher\s*setups\s*only/i.test(String(bot?.name || ''));
-    const virtualHook = isDoubleOverFlatBot
-      ? { enabled: true, trigger: 1, startWhen: 'loss', stake: 0.35 }
+    const virtualHook = isCustomFlatOver1Bot
+      ? { enabled: true, trigger: 1, startWhen: 'loss', stake: initialStakeVal }
       : (overrides.virtualHook || (isHigherSetupsBot ? { enabled: true, trigger: 1, startWhen: 'loss', stake: 0.5 } : (defaultSettings.virtualHook || { enabled: false, trigger: 3, startWhen: 'loss', stake: 0.5 })));
-    const martiStart = isDoubleOverFlatBot ? 1 : (hasExplicitMartingale ? Number(overrides.martiStart || 1) : Number(overrides.martiStart || defaultSettings.martiStart || 1));
-    const martiFactor = isDoubleOverFlatBot
+    const martiStart = isCustomFlatOver1Bot ? 1 : (hasExplicitMartingale ? Number(overrides.martiStart || 1) : Number(overrides.martiStart || defaultSettings.martiStart || 1));
+    const martiFactor = isCustomFlatOver1Bot
       ? 1
       : (hasExplicitMartingale
         ? userMartingaleMultiplier
@@ -609,15 +615,15 @@ class DerivRobotEngine {
 
     const settings = {
       initialStake:         initialStakeVal,
-      maxStake:             isDoubleOverFlatBot ? 0.35 : (isHigherSetupsBot ? Math.max(50, Number(overrides.maxStake || defaultSettings.maxStake || 50)) : Number(overrides.maxStake || defaultSettings.maxStake || 50)),
+      maxStake:             isCustomFlatOver1Bot ? initialStakeVal : (isHigherSetupsBot ? Math.max(50, Number(overrides.maxStake || defaultSettings.maxStake || 50)) : Number(overrides.maxStake || defaultSettings.maxStake || 50)),
       stopLoss:             Number(overrides.stopLoss || defaultSettings.stopLoss || 20),
       takeProfit:           Number(overrides.takeProfit || defaultSettings.takeProfit || 50),
-      duration:             isDoubleOverFlatBot ? 1 : (isHigherSetupsBot ? 2 : Number(overrides.duration || defaultSettings.duration || defaultDuration)),
-      durationUnit:         isDoubleOverFlatBot ? 't' : (isHigherSetupsBot ? 't' : defaultDurationUnit),
-      barrier:              isDoubleOverFlatBot ? '1' : (needsBarrier ? (overrides.barrier !== undefined ? overrides.barrier : (defaultSettings.barrier !== undefined ? defaultSettings.barrier : '2')) : undefined),
-      martingaleEnabled:    isDoubleOverFlatBot ? false : (hasExplicitMartingale || Boolean(defaultSettings.martingaleEnabled) || isHigherSetupsBot),
-      martingaleMultiplier: isDoubleOverFlatBot ? 1 : (hasExplicitMartingale ? userMartingaleMultiplier : (isHigherSetupsBot ? 2.15 : (defaultSettings.martingaleMultiplier || 1))),
-      maxMartingaleSteps:   isDoubleOverFlatBot ? 0 : (isHigherSetupsBot ? Math.max(5, Number(overrides.maxMartingaleSteps || defaultSettings.maxMartingaleSteps || 5)) : Number(overrides.maxMartingaleSteps || defaultSettings.maxMartingaleSteps || 4)),
+      duration:             isCustomFlatOver1Bot ? 1 : (isHigherSetupsBot ? 2 : Number(overrides.duration || defaultSettings.duration || defaultDuration)),
+      durationUnit:         isCustomFlatOver1Bot ? 't' : (isHigherSetupsBot ? 't' : defaultDurationUnit),
+      barrier:              isCustomFlatOver1Bot ? '1' : (needsBarrier ? (overrides.barrier !== undefined ? overrides.barrier : (defaultSettings.barrier !== undefined ? defaultSettings.barrier : '2')) : undefined),
+      martingaleEnabled:    isCustomFlatOver1Bot ? false : (hasExplicitMartingale || Boolean(defaultSettings.martingaleEnabled) || isHigherSetupsBot),
+      martingaleMultiplier: isCustomFlatOver1Bot ? 1 : (hasExplicitMartingale ? userMartingaleMultiplier : (isHigherSetupsBot ? 2.15 : (defaultSettings.martingaleMultiplier || 1))),
+      maxMartingaleSteps:   isCustomFlatOver1Bot ? 0 : (isHigherSetupsBot ? Math.max(5, Number(overrides.maxMartingaleSteps || defaultSettings.maxMartingaleSteps || 5)) : Number(overrides.maxMartingaleSteps || defaultSettings.maxMartingaleSteps || 4)),
       martiStart,
       martiFactor,
       virtualHook,
@@ -1119,7 +1125,7 @@ class DerivRobotEngine {
             const isFlatStakeSystemBot =
               bot?.slug === 'wealth-under-8-dual-barrier-pro' ||
               bot?.slug === 'apex-over-1-split-sniper' ||
-              /Double\s*Over\s*With\s*analysis/i.test(String(bot?.name || updatedSession?.botName || ''));
+              /Double\s*Over\s*With\s*analysis|Over\s*1\s*under\s*8\s*Recovery/i.test(String(bot?.name || updatedSession?.botName || ''));
             const isSplitBot =
               !isFlatStakeSystemBot &&
               (bot?.strategyType === 'file_custom' || bot?.fileType === 'xml' || bot?.fileType === 'json' || bot?.parsedLogic?.splitRecovery === true) &&
