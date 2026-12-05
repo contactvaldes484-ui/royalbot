@@ -177,7 +177,11 @@ export default function ShopRobotDetail() {
                 <span className="text-xs text-muted-foreground">({count} avis)</span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-xl font-bold">${robot.price}</span>
+                <span className="text-xl font-bold">
+                  {String(robot.currency || 'USD').toUpperCase() === 'XAF'
+                    ? `${Number(robot.price || 0).toLocaleString('fr-FR')} XAF`
+                    : `$${robot.price}`}
+                </span>
                 <span className="text-xs text-muted-foreground capitalize">{robot.billingCycle === 'lifetime' ? 'à vie' : robot.billingCycle}</span>
               </div>
             </div>
@@ -202,7 +206,11 @@ export default function ShopRobotDetail() {
               </div>
 
               <div className="text-left sm:text-right">
-                <span className="text-3xl font-extrabold text-white">${robot.price}</span>
+                <span className="text-3xl font-extrabold text-white">
+                  {String(robot.currency || 'USD').toUpperCase() === 'XAF'
+                    ? `${Number(robot.price || 0).toLocaleString('fr-FR')} XAF`
+                    : `$${robot.price}`}
+                </span>
                 <span className="text-xs text-slate-400 block">Licence {robot.billingCycle === 'lifetime' ? 'à vie' : robot.billingCycle}</span>
               </div>
             </div>
@@ -239,7 +247,11 @@ export default function ShopRobotDetail() {
                   }}
                 >
                   <ShoppingCart className="h-4 w-4" />
-                  <span>Acheter ce Robot (${robot.price})</span>
+                  <span>
+                    Acheter ce Robot ({String(robot.currency || 'USD').toUpperCase() === 'XAF'
+                      ? `${Number(robot.price || 0).toLocaleString('fr-FR')} XAF`
+                      : `$${robot.price}`})
+                  </span>
                 </Button>
               )}
             </div>

@@ -43,7 +43,7 @@ export function AdminLayout() {
     { icon: Users,           label: 'Utilisateurs',    href: '/admin/users', badge: null },
     { icon: Zap,              label: 'Robots Deriv SmartTrader', href: '/admin/deriv', badge: 'Dédié' },
     { icon: Sparkles,         label: 'Bot Builder (Deriv Studio)', href: '/admin/deriv?tab=builder', badge: 'Studio' },
-    { icon: Bitcoin,          label: 'Binance & Bybit', href: '/admin/binance', badge: null },
+    { icon: Bitcoin,          label: 'Robots Binance & Bybit', href: '/admin/binance', badge: 'Gérer' },
     { icon: Bot,             label: 'Marketplace & Robots', href: '/admin/bots', badge: null },
     { icon: Gift,            label: 'Plans & Tarifs',  href: '/admin/plans', badge: null },
     { icon: CreditCard,      label: 'Abonnements',     href: '/admin/subscriptions', badge: null },
@@ -927,7 +927,7 @@ export function AdminBots() {
     setBotForm({
       name: '', tier: '', description: '', platforms: ['mt4', 'mt5'],
       supportedContracts: [], supportedSymbols: '',
-      price: 0, billingCycle: 'monthly', commissionRate: 0,
+      price: 0, currency: 'XAF', billingCycle: 'monthly', commissionRate: 0,
       minCapital: 0, minTradeAmount: 0.35,
       features: '', icon: 'Bot', color: '#8b5cf6', badge: '', isPopular: false,
       defaultSettings: {
@@ -948,7 +948,7 @@ export function AdminBots() {
       platforms: bot.platforms || ['mt5'],
       supportedContracts: bot.supportedContracts || [],
       supportedSymbols: (bot.supportedSymbols || []).join(', '),
-      price: bot.price || 0, billingCycle: bot.billingCycle || 'monthly',
+      price: bot.price || 0, currency: bot.currency || 'XAF', billingCycle: bot.billingCycle || 'monthly',
       commissionRate: bot.commissionRate || 0,
       minCapital: bot.minCapital || 0, minTradeAmount: bot.minTradeAmount || 0.35,
       features: (bot.features || []).join('\n'),
@@ -1086,9 +1086,10 @@ export function AdminBots() {
               {/* Pricing row */}
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="text-sm font-medium mb-1.5 block">Prix ($)</label>
-                  <Input type="number" step="0.01" min="0" value={botForm.price}
-                    onChange={e => setBotForm({...botForm, price: parseFloat(e.target.value) || 0})} />
+                  <label className="text-sm font-medium mb-1.5 block">Prix (XAF)</label>
+                  <Input type="number" step="1" min="0" value={botForm.price}
+                    placeholder="ex: 25000"
+                    onChange={e => setBotForm({...botForm, price: parseFloat(e.target.value) || 0, currency: 'XAF'})} />
                 </div>
                 <div>
                   <label className="text-sm font-medium mb-1.5 block">Cycle de facturation</label>

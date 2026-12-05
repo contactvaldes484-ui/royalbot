@@ -145,6 +145,9 @@ router.post('/orders', authenticate, async (req, res) => {
     }));
 
     const totalAmount = orderItems.reduce((sum, item) => sum + item.price, 0);
+    const orderCurrency = bots.every(b => String(b.currency || 'USD').toUpperCase() === 'XAF') ? 'XAF' : 'USD';
+    const xofPerUsd = sebpay.xofPerUsd ? sebpay.xofPerUsd() : 620;
+    const totalUsdEquivalent = orderCurrency === 'XAF' ? +(totalAmount / xofPerUsd).toFixed(2) : totalAmount;
 
     let order = null;
     if (mongoose.connection.readyState === 1) {
@@ -153,6 +156,7 @@ router.post('/orders', authenticate, async (req, res) => {
           user: req.user._id,
           items: orderItems,
           totalAmount,
+          currency: orderCurrency,
           paymentMethod,
           mobileMoneyProvider: paymentMethod === 'mobile_money' ? (mobileMoneyProvider || '') : '',
           mobileMoneyNumber: paymentMethod === 'mobile_money' ? (mobileMoneyNumber || '') : '',
@@ -168,6 +172,7 @@ router.post('/orders', authenticate, async (req, res) => {
         user: req.user._id,
         items: orderItems,
         totalAmount,
+        currency: orderCurrency,
         paymentMethod,
         paymentStatus: 'pending',
         createdAt: new Date(),
@@ -186,14 +191,16 @@ router.post('/orders', authenticate, async (req, res) => {
         return res.status(400).json({ error: 'Numéro et opérateur Mobile Money requis.' });
       }
       try {
-        const collection = await sebpay.initCollection({
-          amountUsd: totalAmount,
+        const collectionPayload = {
           phone: mobileMoneyNumber,
           operator: mobileMoneyProvider,
           country: mobileMoneyCountry || 'BJ',
           externalRef: `order_${order._id}`,
           otpCode: mobileMoneyOtp,
-        });
+        };
+        if (orderCurrency === 'XAF') collectionPayload.amountXof = totalAmount;
+        else collectionPayload.amountUsd = totalAmount;
+        const collection = await sebpay.initCollection(collectionPayload);
         order.sebpayTransactionId = collection.transactionId;
         await order.save();
         return res.status(201).json({
@@ -211,7 +218,7 @@ router.post('/orders', authenticate, async (req, res) => {
     if (paymentMethod === 'usdt_trc20' && transactionHash && usdtVerifier.isConfigured()) {
       const dup = await Order.findOne({ _id: { $ne: order._id }, transactionHash, paymentStatus: 'confirmed' });
       if (!dup) {
-        const check = await usdtVerifier.verifyPayment({ txHash: transactionHash, expectedUsd: totalAmount });
+        const check = await usdtVerifier.verifyPayment({ txHash: transactionHash, expectedUsd: totalUsdEquivalent });
         if (check.ok) {
           order.transactionHash = transactionHash;
           await order.save();
@@ -230,18 +237,20 @@ router.post('/orders', authenticate, async (req, res) => {
       paymentInstructions = {
         method: 'USDT (TRC-20)',
         address: process.env.USDT_TRON_ADDRESS || settings?.usdtTronAddress || '',
-        amount: totalAmount,
+        amount: totalUsdEquivalent,
+        amountXaf: orderCurrency === 'XAF' ? totalAmount : undefined,
         currency: 'USDT',
         autoVerify: usdtVerifier.isConfigured(),
-        note: `Envoyez exactement $${totalAmount} USDT (TRC-20) à l'adresse ci-dessus. Collez le hash de la transaction pour confirmer.`,
+        note: `Envoyez exactement $${totalUsdEquivalent} USDT (TRC-20) à l'adresse ci-dessus. Collez le hash de la transaction pour confirmer.`,
       };
     } else {
       paymentInstructions = {
         method: 'Binance Pay',
         binanceId: process.env.BINANCE_PAY_ID || settings?.binancePayId || '',
-        amount: totalAmount,
+        amount: totalUsdEquivalent,
+        amountXaf: orderCurrency === 'XAF' ? totalAmount : undefined,
         currency: 'USDT',
-        note: `Envoyez $${totalAmount} via Binance Pay à l'ID ci-dessus. Collez l'ID de transaction pour confirmer.`,
+        note: `Envoyez $${totalUsdEquivalent} via Binance Pay à l'ID ci-dessus. Collez l'ID de transaction pour confirmer.`,
       };
     }
 

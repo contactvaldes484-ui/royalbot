@@ -10,9 +10,9 @@ import {
 } from 'lucide-react'
 
 const TABS = [
+  { id: 'catalog', label: 'Gestion Robots Binance & Bybit' },
   { id: 'accounts', label: 'Comptes' },
   { id: 'robots', label: 'Performance' },
-  { id: 'catalog', label: 'Stratégies IA & Robots' },
   { id: 'trades', label: 'Trades' },
   { id: 'logs', label: 'Journal' },
   { id: 'referrals', label: 'Parrainages (Binance & Bybit)' },
@@ -22,7 +22,7 @@ const fmtUSD = (n) => `${(n ?? 0) >= 0 ? '' : '-'}$${Math.abs(n ?? 0).toLocaleSt
 
 export default function AdminBinance() {
   const [stats, setStats] = useState({})
-  const [tab, setTab] = useState('accounts')
+  const [tab, setTab] = useState('catalog')
   const [accounts, setAccounts] = useState([])
   const [robots, setRobots] = useState([])
   const [trades, setTrades] = useState([])
@@ -690,6 +690,15 @@ function CryptoCatalogView({ catalog, onToggle, onDelete, onResetDefaults, onEdi
 
                   <Td right>
                     <div className="flex items-center justify-end gap-1">
+                      <button
+                        type="button"
+                        onClick={() => { onEdit(r); }}
+                        className="p-1 rounded text-xs transition text-emerald-400 hover:text-emerald-300"
+                        style={{ border: `1px solid ${BN.border}` }}
+                        title="Tester / Configurer ce robot"
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => onEdit(r)}

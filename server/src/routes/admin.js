@@ -639,6 +639,7 @@ router.post('/bots/catalog', async (req, res) => {
       mt5Settings: mt5Settings || {},
       features: features || [],
       price: price || 0,
+      currency: req.body.currency || 'XAF',
       billingCycle: billingCycle || 'monthly',
       commissionRate: commissionRate || 0,
       minCapital: minCapital || 0,
@@ -647,6 +648,8 @@ router.post('/bots/catalog', async (req, res) => {
       color: color || '#8b5cf6',
       badge: badge || tier,
       isPopular: isPopular || false,
+      isActive: true,
+      listingStatus: 'approved',
       order: count,
       robotFile: robotFile || '',
       robotFileName: robotFileName || '',
@@ -812,71 +815,21 @@ router.get('/orders', async (req, res) => {
   }
 });
 
-// Confirm order payment — grant robots to user
+// Confirm order payment — grant robots to user & credit wallet + send download email
 router.put('/orders/:id/confirm', async (req, res) => {
   try {
     const { adminNotes } = req.body;
-    const order = await Order.findById(req.params.id).populate('items.bot');
-    if (!order) return res.status(404).json({ error: 'Commande introuvable.' });
-
-    if (order.paymentStatus === 'confirmed') {
+    const existing = await Order.findById(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'Commande introuvable.' });
+    if (existing.paymentStatus === 'confirmed') {
       return res.status(400).json({ error: 'Commande déjà confirmée.' });
     }
-
-    // Compute vendor revenues & platform commissions per item
-    const vendorTotals = {};
-    const vendorSalesCount = {};
-    for (const item of order.items) {
-      const bot = item.bot;
-      if (bot && bot.vendor) {
-        const rate = typeof bot.commissionRate === 'number' ? bot.commissionRate : 0;
-        const platformCommission = rate > 0 ? (item.price * rate) / 100 : 0;
-        const vendorRevenue = item.price - platformCommission;
-
-        item.vendor = bot.vendor;
-        item.vendorRevenue = vendorRevenue;
-        item.platformCommission = platformCommission;
-
-        const vId = bot.vendor.toString();
-        vendorTotals[vId] = (vendorTotals[vId] || 0) + vendorRevenue;
-        vendorSalesCount[vId] = (vendorSalesCount[vId] || 0) + 1;
-      }
-    }
-
-    order.paymentStatus = 'confirmed';
-    order.confirmedBy = req.user._id;
-    order.confirmedAt = new Date();
-    if (adminNotes) order.adminNotes = adminNotes;
-    await order.save();
-
-    // Grant robots to user
-    const botIds = order.items.map(i => i.bot._id || i.bot);
-    await User.findByIdAndUpdate(order.user, {
-      $addToSet: { purchasedBots: { $each: botIds } }
+    const shopFulfill = require('../services/shopFulfill');
+    const order = await shopFulfill.confirmOrderPaid(req.params.id, {
+      confirmedBy: req.user._id,
+      note: adminNotes || 'Confirmé par administrateur',
     });
-
-    // Increment totalUsers on each bot
-    for (const botId of botIds) {
-      await Bot.findByIdAndUpdate(botId, { $inc: { totalUsers: 1 } });
-    }
-
-    // Increment vendor earnings / available balances + VendorProfile stats
-    const vendorIds = Object.keys(vendorTotals);
-    for (const vendorId of vendorIds) {
-      const amount = vendorTotals[vendorId];
-      const sales = vendorSalesCount[vendorId] || 0;
-      if (amount > 0) {
-        await User.findByIdAndUpdate(vendorId, {
-          $inc: { vendorEarnings: amount, vendorAvailable: amount }
-        });
-        await VendorProfile.findOneAndUpdate(
-          { user: vendorId },
-          { $inc: { totalSales: sales, totalRevenue: amount } }
-        );
-      }
-    }
-
-    res.json({ order, message: 'Commande confirmée. Robots attribués à l\'utilisateur.' });
+    res.json({ order, message: 'Commande confirmée. Robots attribués, email envoyé et portefeuille crédité.' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -979,7 +932,7 @@ async function computeAdminWalletData() {
   const settings = await fallbackStore.getSettings().catch(() => ({}));
   const feePercent = settings?.adminWithdrawalFeePercent !== undefined ? Number(settings.adminWithdrawalFeePercent) : 6;
 
-  const [revAgg, withdrawnAgg, withdrawals, paidSubsRaw, allPlans] = await Promise.all([
+  const [revAgg, withdrawnAgg, withdrawals, paidSubsRaw, allPlans, confirmedOrders] = await Promise.all([
     Subscription.aggregate([
       { $match: { paymentStatus: 'confirmed', amount: { $gt: 0 }, paymentMethod: { $ne: 'admin_grant' } } },
       { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } },
@@ -996,7 +949,24 @@ async function computeAdminWalletData() {
       .lean()
       .catch(() => []),
     SubscriptionPlan.find().select('slug name').lean().catch(() => []),
+    Order.find({ paymentStatus: 'confirmed', totalAmount: { $gt: 0 } })
+      .select('totalAmount currency items')
+      .lean()
+      .catch(() => []),
   ]);
+
+  const xofPerUsd = Number(settings?.usdToXafRate || settings?.xofPerUsd || 620);
+  let totalMarketplaceRevenue = 0;
+  for (const ord of (confirmedOrders || [])) {
+    const vendorSum = (ord.items || []).reduce((s, it) => s + Number(it.vendorRevenue || 0), 0);
+    const adminShare = Math.max(0, Number(ord.totalAmount || 0) - vendorSum);
+    const inXaf = String(ord.currency || 'USD').toUpperCase() === 'XAF'
+      ? adminShare
+      : adminShare * xofPerUsd;
+    totalMarketplaceRevenue += inXaf;
+  }
+  totalMarketplaceRevenue = +totalMarketplaceRevenue.toFixed(2);
+  const totalMarketplaceOrdersCount = (confirmedOrders || []).length;
 
   const planNameMap = new Map(allPlans.map(p => [p.slug, p.name]));
   const paidSubscriptions = paidSubsRaw.map(s => ({
@@ -1007,12 +977,14 @@ async function computeAdminWalletData() {
   const totalSubscriptionRevenue = +(revAgg?.[0]?.total || 0).toFixed(2);
   const totalSubscriptionsCount = revAgg?.[0]?.count || 0;
   const totalWithdrawn = +(withdrawnAgg?.[0]?.total || 0).toFixed(2);
-  const availableBalance = Math.max(0, +(totalSubscriptionRevenue - totalWithdrawn).toFixed(2));
+  const availableBalance = Math.max(0, +(totalSubscriptionRevenue + totalMarketplaceRevenue - totalWithdrawn).toFixed(2));
 
   return {
     availableBalance,
     totalSubscriptionRevenue,
     totalSubscriptionsCount,
+    totalMarketplaceRevenue,
+    totalMarketplaceOrdersCount,
     totalWithdrawn,
     feePercent,
     currency: settings?.ikeepayCurrency || 'XAF',

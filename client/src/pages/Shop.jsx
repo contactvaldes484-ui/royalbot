@@ -17,6 +17,12 @@ import MT5StrategyTesterModal from '../components/shop/MT5StrategyTesterModal'
 
 const fadeUp = { hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4 } } }
 const stagger = { visible: { transition: { staggerChildren: 0.08 } } }
+const formatShopPrice = (price, currency) => {
+  const n = Number(price || 0)
+  return String(currency || 'USD').toUpperCase() === 'XAF'
+    ? `${n.toLocaleString('fr-FR')} XAF`
+    : `$${n}`
+}
 
 export default function Shop() {
   const { isAuthenticated, user } = useStore()
@@ -41,6 +47,7 @@ export default function Shop() {
   const [mmNumber, setMmNumber] = useState('')
   const [payOptions, setPayOptions] = useState(null)
   const [orderResult, setOrderResult] = useState(null)
+  const [orderConfirmed, setOrderConfirmed] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [copied, setCopied] = useState(false)
   const [settings, setSettings] = useState(null)
@@ -85,7 +92,7 @@ export default function Shop() {
 
   const addToCart = (robot) => {
     if (cart.find(c => c._id === robot._id)) return
-    setCart([...cart, { _id: robot._id, name: robot.name, price: robot.price, slug: robot.slug, color: robot.color }])
+    setCart([...cart, { _id: robot._id, name: robot.name, price: robot.price, currency: robot.currency || 'USD', slug: robot.slug, color: robot.color }])
   }
 
   const removeFromCart = (id) => {
@@ -119,12 +126,12 @@ export default function Shop() {
       setOrderResult(data)
 
       // USDT confirmé immédiatement (rare, si hash fourni en amont) → terminé
-      if (data.confirmed) { clearCart(); setCheckoutStep('done'); setSubmitting(false); return }
+      if (data.confirmed) { setOrderConfirmed(true); clearCart(); setCheckoutStep('done'); fetchRobots(); setSubmitting(false); return }
 
       // Mobile Money : ouvrir le lien de validation opérateur puis attendre le webhook
       if (paymentMethod === 'mobile_money') {
         if (data.paymentInstructions?.providerLink) window.open(data.paymentInstructions.providerLink, '_blank', 'noopener')
-        clearCart(); setCheckoutStep('done'); setSubmitting(false); return
+        setOrderConfirmed(false); clearCart(); setCheckoutStep('done'); setSubmitting(false); return
       }
 
       setCheckoutStep('confirm')
@@ -143,21 +150,37 @@ export default function Shop() {
         // Vérification automatique on-chain
         try {
           await shopAPI.verifyUsdt(orderId, txHash)
-          clearCart(); setCheckoutStep('done')
+          setOrderConfirmed(true); clearCart(); setCheckoutStep('done'); fetchRobots()
         } catch (e) {
           // Repli : soumettre la preuve pour validation admin
           await shopAPI.submitPayment(orderId, { transactionHash: txHash })
-          clearCart(); setCheckoutStep('done')
+          setOrderConfirmed(false); clearCart(); setCheckoutStep('done')
         }
       } else {
         await shopAPI.submitPayment(orderId, { binanceOrderId: txHash })
-        clearCart(); setCheckoutStep('done')
+        setOrderConfirmed(false); clearCart(); setCheckoutStep('done')
       }
     } catch (err) {
       setOrderResult(prev => ({ ...prev, error: err.response?.data?.error || 'Erreur.' }))
     }
     setSubmitting(false)
   }
+
+  useEffect(() => {
+    if (checkoutStep !== 'done' || orderConfirmed || !orderResult?.order?._id) return
+    const timer = setInterval(async () => {
+      try {
+        const { data } = await shopAPI.getMyOrders()
+        const found = (data.orders || []).find(o => o._id === orderResult.order._id)
+        if (found && found.paymentStatus === 'confirmed') {
+          setOrderConfirmed(true)
+          fetchRobots()
+          clearInterval(timer)
+        }
+      } catch {}
+    }, 4000)
+    return () => clearInterval(timer)
+  }, [checkoutStep, orderConfirmed, orderResult])
 
   const handleDownload = async (botId, name) => {
     try {
@@ -304,7 +327,7 @@ export default function Shop() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium truncate">{item.name}</p>
-                        <p className="text-sm font-bold text-violet-500">${item.price}</p>
+                        <p className="text-sm font-bold text-violet-500">{formatShopPrice(item.price, item.currency)}</p>
                       </div>
                       <Button variant="ghost" size="sm" className="h-8 w-8 p-0 text-red-500" onClick={() => removeFromCart(item._id)}>
                         <Trash2 className="h-4 w-4" />
@@ -512,14 +535,30 @@ export default function Shop() {
                   {checkoutStep === 'done' && (
                     <div className="text-center py-6">
                       <CheckCircle2 className="h-16 w-16 text-green-500 mx-auto mb-4" />
-                      <h3 className="text-xl font-bold mb-2">Commande enregistrée !</h3>
-                      <p className="text-sm text-muted-foreground mb-6">
-                        {paymentMethod === 'mobile_money'
-                          ? 'Validez la demande de paiement sur votre téléphone. Vos robots seront débloqués automatiquement dès confirmation.'
-                          : 'Votre paiement est en cours de vérification. Vos robots seront téléchargeables dès confirmation (souvent quelques minutes).'}
+                      <h3 className="text-xl font-bold mb-2">
+                        {orderConfirmed ? 'Paiement confirmé ! Robots prêts' : 'Commande enregistrée !'}
+                      </h3>
+                      <p className="text-sm text-muted-foreground mb-5">
+                        {orderConfirmed
+                          ? 'Un email contenant le lien de téléchargement vient de vous être envoyé. Vous pouvez aussi télécharger vos robots directement ci-dessous :'
+                          : (paymentMethod === 'mobile_money'
+                            ? 'Validez la demande de paiement sur votre téléphone. Vos robots seront débloqués automatiquement dès confirmation (et envoyés par email).'
+                            : 'Votre paiement est en cours de vérification. Vos robots seront téléchargeables ici et envoyés par email dès confirmation.')}
                       </p>
+                      {orderConfirmed && orderResult?.order?.items?.length > 0 && (
+                        <div className="space-y-2 mb-6 text-left">
+                          {orderResult.order.items.map((it, idx) => (
+                            <div key={idx} className="flex items-center justify-between p-3 rounded-xl border border-green-500/30 bg-green-500/5">
+                              <span className="text-sm font-semibold truncate mr-2">{it.name}</span>
+                              <Button size="sm" variant="gradient" onClick={() => handleDownload(it.bot?._id || it.bot, it.name)}>
+                                <Download className="h-4 w-4 mr-1.5" /> Télécharger
+                              </Button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                       <div className="flex gap-3 justify-center">
-                        <Button variant="outline" onClick={() => { setCheckoutStep(null); setOrderResult(null) }}>
+                        <Button variant="outline" onClick={() => { setCheckoutStep(null); setOrderResult(null); setOrderConfirmed(false) }}>
                           Continuer les achats
                         </Button>
                         <Button variant="gradient" asChild>
@@ -613,7 +652,7 @@ export default function Shop() {
                       <div className="mt-auto pt-3 border-t">
                         <div className="flex items-center justify-between mb-3">
                           <div>
-                            <span className="text-2xl font-bold">${robot.price}</span>
+                            <span className="text-2xl font-bold">{formatShopPrice(robot.price, robot.currency)}</span>
                             <span className="text-xs text-muted-foreground ml-1">
                               {robot.billingCycle === 'lifetime' ? '(à vie)' : robot.billingCycle === 'monthly' ? '/mois' : ''}
                             </span>
