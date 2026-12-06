@@ -332,18 +332,26 @@ router.get(['/robots/:id/download', '/download/:id'], authenticate, async (req, 
     }
     if (!user) user = await fallbackStore.findUserById(req.user._id);
 
-    const isSuperAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin' || req.user?.email === 'valdeslando15@gmail.com';
-    const owns = isSuperAdmin || (user?.purchasedBots || []).some(b => String(b) === String(botId));
-    if (!owns) return res.status(403).json({ error: 'Vous devez acheter ce robot avant de le télécharger.' });
-
     let bot = null;
     if (mongoose.connection.readyState === 1) {
-      try { bot = await Bot.findById(botId).select('name slug robotFile robotFileName robotFileType isUploaded'); } catch (_) {}
+      try { bot = await Bot.findById(botId).select('name slug price billingCycle robotFile robotFileName robotFileType isUploaded'); } catch (_) {}
     }
     if (!bot) {
       bot = await fallbackStore.findShopRobotById(botId, true);
     }
     if (!bot || !bot.robotFile) return res.status(404).json({ error: 'Fichier robot indisponible. Contactez le support.' });
+
+    const isFreeRobot = Number(bot.price || 0) === 0 || bot.billingCycle === 'free';
+    const isSuperAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin' || req.user?.email === 'valdeslando15@gmail.com';
+    const owns = isFreeRobot || isSuperAdmin || (user?.purchasedBots || []).some(b => String(b) === String(botId));
+    if (!owns) return res.status(403).json({ error: 'Vous devez acheter ce robot avant de le télécharger.' });
+
+    if (isFreeRobot && mongoose.connection.readyState === 1 && !(user?.purchasedBots || []).some(b => String(b) === String(botId))) {
+      try {
+        await User.findByIdAndUpdate(req.user._id, { $addToSet: { purchasedBots: botId } });
+        await Bot.findByIdAndUpdate(botId, { $inc: { totalUsers: 1 } });
+      } catch (_) {}
+    }
 
     // robotFile est stocké en base64 (éventuellement préfixé data:...;base64,)
     const raw = String(bot.robotFile);

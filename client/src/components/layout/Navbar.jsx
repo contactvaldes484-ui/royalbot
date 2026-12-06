@@ -20,9 +20,8 @@ export default function Navbar() {
 
   const navLinks = [
     { label: 'Accueil', href: '/' },
-    { label: 'Robots Deriv & Crypto', href: '/robots' },
+    { label: 'Marketplace Robot Forex', href: '/shop' },
     { label: 'Marchés', href: '/markets' },
-    { label: 'Leaderboard', href: '/leaderboard' },
     { label: 'Blog', href: '/blog' },
     { label: 'FAQ', href: '/faq' },
     { label: 'Contact', href: '/contact' },

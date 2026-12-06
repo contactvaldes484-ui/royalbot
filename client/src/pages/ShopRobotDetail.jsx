@@ -14,6 +14,7 @@ import {
   Activity, Sparkles
 } from 'lucide-react'
 import MT5StrategyTesterModal from '../components/shop/MT5StrategyTesterModal'
+import ShareRobotButtons from '../components/shop/ShareRobotButtons'
 
 const STRATEGY_LABELS = {
   scalper_ema: 'Scalping EMA — entrées rapides sur croisements de moyennes mobiles',
@@ -164,25 +165,43 @@ export default function ShopRobotDetail() {
         </Button>
 
         <motion.div className="max-w-5xl mx-auto" initial="hidden" animate="visible" variants={stagger}>
-          <motion.div variants={fadeUp} className="mb-8">
-            <h1 className="text-3xl font-bold mb-2 flex items-center gap-3">
-              <span>{robot.name}</span>
-              <Badge variant="outline" className="capitalize text-xs">{robot.tier}</Badge>
-            </h1>
-            <p className="text-sm text-muted-foreground mb-3">{robot.description}</p>
-            <div className="flex flex-wrap items-center gap-4 text-sm">
-              <div className="flex items-center gap-1">
-                <Star className="h-4 w-4 text-yellow-400" />
-                <span className="font-semibold">{avg.toFixed(1)} / 5</span>
-                <span className="text-xs text-muted-foreground">({count} avis)</span>
+          <motion.div variants={fadeUp} className="mb-8 flex flex-col md:flex-row gap-6 items-start">
+            {robot.image && (
+              <div className="w-full md:w-64 h-48 rounded-2xl overflow-hidden border border-border shrink-0 bg-slate-900">
+                <img src={robot.image} alt={robot.name} className="w-full h-full object-cover" />
               </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xl font-bold">
-                  {String(robot.currency || 'USD').toUpperCase() === 'XAF'
-                    ? `${Number(robot.price || 0).toLocaleString('fr-FR')} XAF`
-                    : `$${robot.price}`}
-                </span>
-                <span className="text-xs text-muted-foreground capitalize">{robot.billingCycle === 'lifetime' ? 'à vie' : robot.billingCycle}</span>
+            )}
+            <div className="flex-1 min-w-0">
+              <h1 className="text-3xl font-bold mb-2 flex flex-wrap items-center gap-3">
+                <span>{robot.name}</span>
+                <Badge variant="outline" className="capitalize text-xs">{robot.tier}</Badge>
+                {(Number(robot.price || 0) === 0 || robot.billingCycle === 'free') && (
+                  <Badge className="bg-emerald-500/20 text-emerald-400 border-emerald-500/40 text-xs">Gratuit</Badge>
+                )}
+              </h1>
+              <p className="text-sm text-muted-foreground mb-3">{robot.description}</p>
+              <div className="flex flex-wrap items-center gap-4 text-sm mb-4">
+                <div className="flex items-center gap-1">
+                  <Star className="h-4 w-4 text-yellow-400" />
+                  <span className="font-semibold">{avg.toFixed(1)} / 5</span>
+                  <span className="text-xs text-muted-foreground">({count} avis)</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xl font-bold">
+                    {(Number(robot.price || 0) === 0 || robot.billingCycle === 'free')
+                      ? 'Gratuit'
+                      : (String(robot.currency || 'USD').toUpperCase() === 'XAF'
+                        ? `${Number(robot.price || 0).toLocaleString('fr-FR')} XAF`
+                        : `$${robot.price}`)}
+                  </span>
+                  {Number(robot.price || 0) > 0 && robot.billingCycle !== 'free' && (
+                    <span className="text-xs text-muted-foreground capitalize">{robot.billingCycle === 'lifetime' ? 'à vie' : robot.billingCycle}</span>
+                  )}
+                </div>
+              </div>
+              <div>
+                <p className="text-xs font-medium text-muted-foreground mb-1.5">Partager sur les réseaux sociaux :</p>
+                <ShareRobotButtons robot={robot} />
               </div>
             </div>
           </motion.div>
@@ -229,7 +248,23 @@ export default function ShopRobotDetail() {
               </Button>
 
               {/* Bouton Achat ou Téléchargement */}
-              {owned(robot._id) ? (
+              {(Number(robot.price || 0) === 0 || robot.billingCycle === 'free') ? (
+                <Button
+                  variant="gradient"
+                  size="lg"
+                  className="bg-emerald-600 hover:bg-emerald-500 font-bold text-xs sm:text-sm"
+                  onClick={() => {
+                    if (!isAuthenticated) {
+                      navigate(`/login?redirect=/shop/robots/${robot.slug}`)
+                      return
+                    }
+                    handleDownload()
+                  }}
+                >
+                  <Download className="h-4 w-4 mr-2" />
+                  <span>Télécharger Gratuitement</span>
+                </Button>
+              ) : owned(robot._id) ? (
                 <Button variant="outline" size="lg" className="border-green-500/40 text-green-400 hover:bg-green-500/10 font-bold text-xs sm:text-sm" onClick={handleDownload}>
                   <Download className="h-4 w-4 mr-2" />
                   <span>Télécharger le Fichier du Robot</span>
@@ -248,7 +283,7 @@ export default function ShopRobotDetail() {
                 >
                   <ShoppingCart className="h-4 w-4" />
                   <span>
-                    Acheter ce Robot ({String(robot.currency || 'USD').toUpperCase() === 'XAF'
+                    Payer / Acheter ce Robot ({String(robot.currency || 'USD').toUpperCase() === 'XAF'
                       ? `${Number(robot.price || 0).toLocaleString('fr-FR')} XAF`
                       : `$${robot.price}`})
                   </span>

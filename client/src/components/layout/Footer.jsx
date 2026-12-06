@@ -46,10 +46,9 @@ export default function Footer() {
           <div>
             <h4 className="font-semibold mb-4">Produit</h4>
             <ul className="space-y-2 text-sm text-muted-foreground">
-              <li><Link to="/robots" className="hover:text-foreground">Robots</Link></li>
+              <li><Link to="/shop" className="hover:text-foreground">Marketplace Robot Forex</Link></li>
               <li><Link to="/markets" className="hover:text-foreground">Marchés</Link></li>
               <li><Link to="/pricing" className="hover:text-foreground">Tarifs</Link></li>
-              <li><Link to="/leaderboard" className="hover:text-foreground">Leaderboard</Link></li>
               <li><Link to="/blog" className="hover:text-foreground">Blog</Link></li>
             </ul>
           </div>

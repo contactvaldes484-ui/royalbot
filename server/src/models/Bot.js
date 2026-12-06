@@ -84,6 +84,7 @@ const botSchema = new mongoose.Schema({
   isUploaded: { type: Boolean, default: false },    // true if robot was uploaded by admin
 
   vendor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true },
+  image: { type: String, default: '' },
   screenshots: [{ type: String }],
   videoUrls: [{ type: String }],
 

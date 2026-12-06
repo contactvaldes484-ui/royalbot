@@ -619,7 +619,7 @@ router.post('/bots/catalog', async (req, res) => {
       name, tier, description, platforms, supportedContracts, supportedSymbols,
       defaultSettings, mt5Settings, features, price, billingCycle, commissionRate,
       minCapital, minTradeAmount, icon, color, badge, isPopular,
-      robotFile, robotFileName, robotFileType, isUploaded
+      robotFile, robotFileName, robotFileType, isUploaded, image
     } = req.body;
 
     if (!name || !tier) return res.status(400).json({ error: 'name and tier are required' });
@@ -655,6 +655,7 @@ router.post('/bots/catalog', async (req, res) => {
       robotFileName: robotFileName || '',
       robotFileType: robotFileType || '',
       isUploaded: isUploaded || false,
+      image: image || '',
     });
     res.json({ bot });
   } catch (err) {

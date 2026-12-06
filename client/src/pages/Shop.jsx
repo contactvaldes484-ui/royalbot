@@ -14,11 +14,13 @@ import {
   Package, Eye, Lock, ChevronDown, Smartphone, Download, Activity, Sparkles
 } from 'lucide-react'
 import MT5StrategyTesterModal from '../components/shop/MT5StrategyTesterModal'
+import ShareRobotButtons from '../components/shop/ShareRobotButtons'
 
 const fadeUp = { hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4 } } }
 const stagger = { visible: { transition: { staggerChildren: 0.08 } } }
-const formatShopPrice = (price, currency) => {
+const formatShopPrice = (price, currency, billingCycle) => {
   const n = Number(price || 0)
+  if (n === 0 || billingCycle === 'free') return 'Gratuit'
   return String(currency || 'USD').toUpperCase() === 'XAF'
     ? `${n.toLocaleString('fr-FR')} XAF`
     : `$${n}`
@@ -217,14 +219,14 @@ export default function Shop() {
         <motion.div className="text-center mb-10" initial="hidden" animate="visible" variants={stagger}>
           <motion.div variants={fadeUp}>
             <Badge variant="outline" className="mb-4 px-4 py-1.5">
-              <Package className="h-3 w-3 mr-1.5" /> Marketplace
+              <Package className="h-3 w-3 mr-1.5" /> Marketplace Robot Forex
             </Badge>
           </motion.div>
           <motion.h1 variants={fadeUp} className="text-3xl md:text-4xl font-bold mb-3">
-            Boutique de <span className="gradient-text">Robots de Trading</span>
+            Marketplace <span className="gradient-text">Robot Forex</span>
           </motion.h1>
           <motion.p variants={fadeUp} className="text-muted-foreground max-w-2xl mx-auto">
-            Achetez des robots de trading professionnels. Paiement sécurisé via USDT (TRC-20) ou Binance Pay.
+            Testez, achetez ou téléchargez nos robots de trading professionnels publiés par nos experts. Paiement sécurisé via Mobile Money, USDT (TRC-20) ou Binance Pay.
           </motion.p>
         </motion.div>
 
@@ -340,7 +342,11 @@ export default function Shop() {
                   <div className="p-5 border-t space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-muted-foreground">Total</span>
-                      <span className="text-xl font-bold">${cartTotal.toFixed(2)}</span>
+                      <span className="text-xl font-bold">
+                        {cart.every(i => String(i.currency || 'USD').toUpperCase() === 'XAF')
+                          ? `${Number(cartTotal || 0).toLocaleString('fr-FR')} XAF`
+                          : `$${cartTotal.toFixed(2)}`}
+                      </span>
                     </div>
                     <Button variant="gradient" className="w-full" size="lg" onClick={handleCheckout}>
                       <CreditCard className="h-4 w-4 mr-2" /> Passer la commande
@@ -432,12 +438,16 @@ export default function Shop() {
                         {cart.map(item => (
                           <div key={item._id} className="flex justify-between text-xs">
                             <span className="text-muted-foreground">{item.name}</span>
-                            <span className="font-medium">${item.price}</span>
+                            <span className="font-medium">{formatShopPrice(item.price, item.currency)}</span>
                           </div>
                         ))}
                         <div className="flex justify-between text-sm font-bold pt-1 border-t mt-1">
                           <span>Total</span>
-                          <span>${cartTotal.toFixed(2)}</span>
+                          <span>
+                            {cart.every(i => String(i.currency || 'USD').toUpperCase() === 'XAF')
+                              ? `${Number(cartTotal || 0).toLocaleString('fr-FR')} XAF`
+                              : `$${cartTotal.toFixed(2)}`}
+                          </span>
                         </div>
                       </div>
 
@@ -587,14 +597,30 @@ export default function Shop() {
             <motion.div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5" initial="hidden" animate="visible" variants={stagger}>
               {robots.map(robot => (
                 <motion.div key={robot._id} variants={fadeUp}>
-                  <Card className="group hover:border-violet-500/30 transition-all duration-300 hover:shadow-lg hover:shadow-violet-500/5 h-full flex flex-col">
+                  <Card className="group hover:border-violet-500/30 transition-all duration-300 hover:shadow-lg hover:shadow-violet-500/5 h-full flex flex-col overflow-hidden">
+                    {robot.image && (
+                      <Link to={`/shop/robots/${robot.slug}`} className="block w-full h-44 overflow-hidden bg-slate-900 border-b border-border/50">
+                        <img
+                          src={robot.image}
+                          alt={robot.name}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      </Link>
+                    )}
                     <CardContent className="p-5 flex flex-col h-full">
                       {/* Header */}
                       <div className="flex items-start justify-between mb-3">
-                        <div className="w-12 h-12 rounded-2xl flex items-center justify-center" style={{ backgroundColor: (robot.color || '#8b5cf6') + '20' }}>
-                          <Bot className="h-6 w-6" style={{ color: robot.color || '#8b5cf6' }} />
+                        <div className="w-12 h-12 rounded-2xl flex items-center justify-center overflow-hidden" style={{ backgroundColor: (robot.color || '#8b5cf6') + '20' }}>
+                          {robot.image ? (
+                            <img src={robot.image} alt={robot.name} className="w-full h-full object-cover" />
+                          ) : (
+                            <Bot className="h-6 w-6" style={{ color: robot.color || '#8b5cf6' }} />
+                          )}
                         </div>
-                        <div className="flex gap-1">
+                        <div className="flex gap-1 flex-wrap justify-end">
+                          {(Number(robot.price || 0) === 0 || robot.billingCycle === 'free') && (
+                            <Badge className="text-[9px] bg-emerald-500/20 text-emerald-400 border-emerald-500/40">Gratuit</Badge>
+                          )}
                           {robot.isPopular && <Badge variant="premium" className="text-[9px]">Populaire</Badge>}
                           <Badge variant="outline" className="text-[9px] capitalize">{robot.tier}</Badge>
                         </div>
@@ -652,10 +678,14 @@ export default function Shop() {
                       <div className="mt-auto pt-3 border-t">
                         <div className="flex items-center justify-between mb-3">
                           <div>
-                            <span className="text-2xl font-bold">{formatShopPrice(robot.price, robot.currency)}</span>
-                            <span className="text-xs text-muted-foreground ml-1">
-                              {robot.billingCycle === 'lifetime' ? '(à vie)' : robot.billingCycle === 'monthly' ? '/mois' : ''}
+                            <span className={`text-2xl font-bold ${(Number(robot.price || 0) === 0 || robot.billingCycle === 'free') ? 'text-emerald-400' : ''}`}>
+                              {formatShopPrice(robot.price, robot.currency, robot.billingCycle)}
                             </span>
+                            {Number(robot.price || 0) > 0 && robot.billingCycle !== 'free' && (
+                              <span className="text-xs text-muted-foreground ml-1">
+                                {robot.billingCycle === 'lifetime' ? '(à vie)' : robot.billingCycle === 'monthly' ? '/mois' : ''}
+                              </span>
+                            )}
                           </div>
                         </div>
 
@@ -671,7 +701,21 @@ export default function Shop() {
                             🧪 Tester le Robot (MT4/MT5)
                           </Button>
 
-                          {isOwned(robot._id) ? (
+                          {(Number(robot.price || 0) === 0 || robot.billingCycle === 'free') ? (
+                            <Button
+                              variant="gradient"
+                              className="w-full font-bold text-xs bg-emerald-600 hover:bg-emerald-500"
+                              onClick={() => {
+                                if (!isAuthenticated) {
+                                  navigate(`/login?redirect=/shop/robots/${robot.slug}`)
+                                  return
+                                }
+                                handleDownload(robot._id, robot.name)
+                              }}
+                            >
+                              <Download className="h-4 w-4 mr-2" /> Télécharger gratuitement
+                            </Button>
+                          ) : isOwned(robot._id) ? (
                             <Button variant="outline" className="w-full border-green-500/30 text-green-600" onClick={() => handleDownload(robot._id, robot.name)}>
                               <Download className="h-4 w-4 mr-2" /> Télécharger le robot
                             </Button>
@@ -692,9 +736,14 @@ export default function Shop() {
                                 setShowCart(true)
                               }}
                             >
-                              <ShoppingCart className="h-4 w-4 mr-2" /> Acheter ce Robot
+                              <ShoppingCart className="h-4 w-4 mr-2" /> Payer / Acheter ce Robot
                             </Button>
                           )}
+
+                          <div className="pt-2 border-t border-border/50">
+                            <p className="text-[10px] text-muted-foreground mb-1">Partager ce robot :</p>
+                            <ShareRobotButtons robot={robot} compact />
+                          </div>
                         </div>
                       </div>
                     </CardContent>

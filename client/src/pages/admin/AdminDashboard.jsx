@@ -936,7 +936,7 @@ export function AdminBots() {
         martingaleMaxSteps: 4, cooldownSeconds: 3, riskPercent: 1, maxLotSize: 0.1,
       },
       mt5Settings: { strategy: 'scalper_ema', maxOpenTrades: 3, trailingStop: true, trailingStopPips: 15, maxDailyLoss: 5, newsFilter: false },
-      robotFile: '', robotFileName: '', robotFileType: '', isUploaded: false,
+      robotFile: '', robotFileName: '', robotFileType: '', isUploaded: false, image: '',
     })
     setEditingBot(null)
   }
@@ -958,6 +958,7 @@ export function AdminBots() {
       mt5Settings: { ...(bot.mt5Settings || {}) },
       robotFile: bot.robotFile || '', robotFileName: bot.robotFileName || '',
       robotFileType: bot.robotFileType || '', isUploaded: bot.isUploaded || false,
+      image: bot.image || '',
     })
     setShowBotForm(true)
   }
@@ -1083,17 +1084,61 @@ export function AdminBots() {
                 </div>
               </div>
 
+              {/* Photo du robot (Marketplace) */}
+              <div>
+                <label className="text-sm font-medium mb-1.5 block">Photo du robot (affichée dans la Marketplace)</label>
+                <div className="p-3 border rounded-xl bg-muted/20 flex items-center gap-4">
+                  {botForm.image ? (
+                    <img src={botForm.image} alt="Aperçu robot" className="h-16 w-16 rounded-xl object-cover border border-border shrink-0" />
+                  ) : (
+                    <div className="h-16 w-16 rounded-xl border border-dashed border-border flex items-center justify-center text-muted-foreground shrink-0">
+                      <ImageIcon className="h-6 w-6 opacity-50" />
+                    </div>
+                  )}
+                  <div className="flex-1 space-y-1.5">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        if (!file) return
+                        if (file.size > 3 * 1024 * 1024) { alert('Image trop volumineuse (max 3 Mo).'); return }
+                        const reader = new FileReader()
+                        reader.onload = () => setBotForm(prev => ({ ...prev, image: reader.result }))
+                        reader.readAsDataURL(file)
+                      }}
+                      className="text-xs block w-full"
+                    />
+                    <div className="flex items-center justify-between">
+                      <p className="text-[10px] text-muted-foreground">PNG, JPG ou WebP (max 3 Mo). Visible par tous dans la Marketplace.</p>
+                      {botForm.image && (
+                        <button type="button" className="text-xs text-red-500 hover:underline"
+                          onClick={() => setBotForm(prev => ({ ...prev, image: '' }))}>
+                          Retirer la photo
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               {/* Pricing row */}
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="text-sm font-medium mb-1.5 block">Prix (XAF)</label>
+                  <label className="text-sm font-medium mb-1.5 block">Prix (XAF) · 0 = Gratuit</label>
                   <Input type="number" step="1" min="0" value={botForm.price}
-                    placeholder="ex: 25000"
-                    onChange={e => setBotForm({...botForm, price: parseFloat(e.target.value) || 0, currency: 'XAF'})} />
+                    placeholder="ex: 25000 (ou 0 pour gratuit)"
+                    onChange={e => {
+                      const val = parseFloat(e.target.value) || 0
+                      setBotForm({...botForm, price: val, currency: 'XAF', billingCycle: val === 0 ? 'free' : (botForm.billingCycle === 'free' ? 'lifetime' : botForm.billingCycle)})
+                    }} />
                 </div>
                 <div>
                   <label className="text-sm font-medium mb-1.5 block">Cycle de facturation</label>
-                  <select value={botForm.billingCycle} onChange={e => setBotForm({...botForm, billingCycle: e.target.value})}
+                  <select value={botForm.billingCycle} onChange={e => {
+                      const bc = e.target.value
+                      setBotForm({...botForm, billingCycle: bc, price: bc === 'free' ? 0 : botForm.price})
+                    }}
                     className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm">
                     {billingOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </select>

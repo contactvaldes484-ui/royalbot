@@ -820,7 +820,7 @@ class RuntimeFallbackStore {
     if (this.isDbConnected()) {
       try {
         const Bot = require('../models/Bot');
-        const filter = { isActive: true, price: { $gt: 0 } };
+        const filter = { isActive: true, price: { $gte: 0 }, listingStatus: { $ne: 'rejected' } };
         if (query.category === 'mt4') filter.platforms = 'mt4';
         else if (query.category === 'mt5') filter.platforms = 'mt5';
         if (query.search) {

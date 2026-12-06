@@ -459,7 +459,7 @@ export default function Landing() {
                   </Link>
                 </Button>
                 <Button variant="outline" size="xl" asChild>
-                  <Link to="/robots">Découvrir les Stratégies Deriv</Link>
+                  <Link to="/shop">Marketplace Robot Forex</Link>
                 </Button>
               </motion.div>
 

@@ -1,5 +1,5 @@
 import React, { useEffect, Suspense, lazy } from 'react'
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom'
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
 import useStore from './store/useStore'
 import { applyLanguage } from './lib/i18n'
 import { Loader2 } from 'lucide-react'
@@ -14,13 +14,11 @@ import WhatsAppButton from './components/ui/WhatsAppButton'
 // Lazy-loaded public pages
 const Landing = lazy(() => import('./pages/Landing'))
 const Pricing = lazy(() => import('./pages/Pricing'))
-const Robots = lazy(() => import('./pages/Robots'))
 const Login = lazy(() => import('./pages/Login'))
 const Register = lazy(() => import('./pages/Register'))
 const FAQ = lazy(() => import('./pages/FAQ'))
 const Contact = lazy(() => import('./pages/Contact'))
 const Blog = lazy(() => import('./pages/Blog'))
-const Leaderboard = lazy(() => import('./pages/Leaderboard'))
 const PlanDetails = lazy(() => import('./pages/PlanDetails'))
 const Backtest = lazy(() => import('./pages/Backtest'))
 const Shop = lazy(() => import('./pages/Shop'))
@@ -159,13 +157,13 @@ export default function App() {
         {/* Public routes */}
         <Route path="/" element={<PublicLayout><Landing /></PublicLayout>} />
         <Route path="/pricing" element={<PublicLayout><Pricing /></PublicLayout>} />
-        <Route path="/robots" element={<PublicLayout><Robots /></PublicLayout>} />
+        <Route path="/robots" element={<Navigate to="/shop" replace />} />
         <Route path="/login" element={<Suspense fallback={<LoadingFallback />}><Login /></Suspense>} />
         <Route path="/register" element={<Suspense fallback={<LoadingFallback />}><Register /></Suspense>} />
         <Route path="/faq" element={<PublicLayout><FAQ /></PublicLayout>} />
         <Route path="/contact" element={<PublicLayout><Contact /></PublicLayout>} />
         <Route path="/blog" element={<PublicLayout><Blog /></PublicLayout>} />
-        <Route path="/leaderboard" element={<PublicLayout><Leaderboard /></PublicLayout>} />
+        <Route path="/leaderboard" element={<Navigate to="/" replace />} />
         <Route path="/plan/:slug" element={<PublicLayout><PlanDetails /></PublicLayout>} />
         <Route path="/backtest" element={<PublicLayout><Backtest /></PublicLayout>} />
         <Route path="/shop" element={<PublicLayout><Shop /></PublicLayout>} />
