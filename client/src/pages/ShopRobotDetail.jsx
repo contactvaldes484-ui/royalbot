@@ -35,12 +35,17 @@ export default function ShopRobotDetail() {
 
   const handleBuy = () => {
     if (!robot) return
+    if (!isAuthenticated) {
+      navigate(`/login?redirect=/shop/robots/${robot.slug}`)
+      return
+    }
     try {
       const cart = JSON.parse(localStorage.getItem('shop_cart') || '[]')
-      if (!cart.find(c => c._id === robot._id)) {
-        cart.push({ _id: robot._id, name: robot.name, price: robot.price, slug: robot.slug, color: robot.color })
-        localStorage.setItem('shop_cart', JSON.stringify(cart))
-      }
+      const idx = cart.findIndex(c => c._id === robot._id)
+      const item = { _id: robot._id, name: robot.name, price: robot.price, currency: robot.currency || 'XAF', billingCycle: robot.billingCycle, slug: robot.slug, color: robot.color }
+      if (idx >= 0) cart[idx] = item
+      else cart.push(item)
+      localStorage.setItem('shop_cart', JSON.stringify(cart))
     } catch { /* noop */ }
     navigate('/shop')
   }

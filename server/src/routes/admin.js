@@ -952,20 +952,37 @@ async function computeAdminWalletData() {
       .catch(() => []),
     SubscriptionPlan.find().select('slug name').lean().catch(() => []),
     Order.find({ paymentStatus: 'confirmed', totalAmount: { $gt: 0 } })
-      .select('totalAmount currency items')
+      .populate('user', 'firstName lastName email')
+      .sort({ confirmedAt: -1, createdAt: -1 })
+      .limit(100)
       .lean()
       .catch(() => []),
   ]);
 
   const xofPerUsd = Number(settings?.usdToXafRate || settings?.xofPerUsd || 620);
   let totalMarketplaceRevenue = 0;
+  const paidOrders = [];
   for (const ord of (confirmedOrders || [])) {
     const vendorSum = (ord.items || []).reduce((s, it) => s + Number(it.vendorRevenue || 0), 0);
     const adminShare = Math.max(0, Number(ord.totalAmount || 0) - vendorSum);
     const inXaf = String(ord.currency || 'USD').toUpperCase() === 'XAF'
       ? adminShare
-      : adminShare * xofPerUsd;
+      : +(adminShare * xofPerUsd).toFixed(2);
     totalMarketplaceRevenue += inXaf;
+    const robotNames = (ord.items || []).map(it => it.name).filter(Boolean).join(', ') || 'Robot Marketplace';
+    paidOrders.push({
+      _id: ord._id,
+      createdAt: ord.confirmedAt || ord.createdAt,
+      user: ord.user || null,
+      motif: `Achat Robot Marketplace : ${robotNames}`,
+      amount: inXaf,
+      originalAmount: ord.totalAmount,
+      originalCurrency: ord.currency || 'XAF',
+      currency: 'XAF',
+      paymentMethod: ord.paymentMethod,
+      mobileMoneyProvider: ord.mobileMoneyProvider,
+      paymentStatus: ord.paymentStatus,
+    });
   }
   totalMarketplaceRevenue = +totalMarketplaceRevenue.toFixed(2);
   const totalMarketplaceOrdersCount = (confirmedOrders || []).length;
@@ -992,6 +1009,7 @@ async function computeAdminWalletData() {
     currency: settings?.ikeepayCurrency || 'XAF',
     withdrawals,
     paidSubscriptions,
+    paidOrders,
   };
 }
 

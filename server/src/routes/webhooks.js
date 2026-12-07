@@ -108,6 +108,36 @@ router.post('/ikeepay', express.raw({ type: '*/*' }), async (req, res) => {
     const status = String(data.status || '').toLowerCase();
     const txType = String(data.type || '').toLowerCase();
 
+    // 0. Traitement Payin Commande Marketplace (ORD_...)
+    if (extRef.toUpperCase().startsWith('ORD_')) {
+      const parts = extRef.split('_');
+      const orderId = parts[1] || extRef;
+      const Order = require('../models/Order');
+      const shopFulfill = require('../services/shopFulfill');
+      const order = await Order.findOne({
+        $or: [
+          ...(orderId.match(/^[0-9a-fA-F]{24}$/) ? [{ _id: orderId }] : []),
+          { ikeepayOrderId: extRef },
+          { ikeepayRef: providerRef },
+        ],
+      }).catch(() => null);
+      if (order) {
+        if (status === 'completed' || status === 'success') {
+          order.ikeepayRef = providerRef || extRef;
+          await order.save();
+          await shopFulfill.confirmOrderPaid(order._id, {
+            txRef: providerRef || extRef,
+            note: `Confirmé automatiquement via Webhook iKeePay H2H (${providerRef})`,
+          });
+        } else if (status === 'failed' && order.paymentStatus === 'pending') {
+          order.paymentStatus = 'rejected';
+          order.rejectionReason = 'Paiement iKeePay échoué';
+          await order.save();
+        }
+      }
+      return res.status(200).json({ received: true });
+    }
+
     // 1. Traitement Payin Abonnement (SUB_...)
     if (txType === 'payin' || extRef.toUpperCase().startsWith('SUB_')) {
       const parts = extRef.split('_');

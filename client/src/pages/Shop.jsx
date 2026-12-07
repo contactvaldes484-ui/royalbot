@@ -46,10 +46,12 @@ export default function Shop() {
   const [paymentMethod, setPaymentMethod] = useState('usdt_trc20')
   const [txHash, setTxHash] = useState('')
   const [mmProvider, setMmProvider] = useState('mtn')
+  const [mmCountry, setMmCountry] = useState('CM')
   const [mmNumber, setMmNumber] = useState('')
   const [payOptions, setPayOptions] = useState(null)
   const [orderResult, setOrderResult] = useState(null)
   const [orderConfirmed, setOrderConfirmed] = useState(false)
+  const [verifyingPay, setVerifyingPay] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [copied, setCopied] = useState(false)
   const [settings, setSettings] = useState(null)
@@ -60,7 +62,12 @@ export default function Shop() {
   }, [category, sort, search, vendorFilter])
 
   useEffect(() => {
-    subscriptionAPI.getPaymentOptions().then(r => setPayOptions(r.data)).catch(() => {})
+    subscriptionAPI.getPaymentOptions().then(r => {
+      setPayOptions(r.data)
+      if (r.data?.ikeepay?.enabled || r.data?.mobileMoney?.enabled) {
+        setPaymentMethod(prev => prev === 'usdt_trc20' ? 'mobile_money' : prev)
+      }
+    }).catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -87,14 +94,25 @@ export default function Shop() {
       if (search) params.search = search
       if (vendorFilter) params.vendor = vendorFilter
       const { data } = await shopAPI.getRobots(params)
-      setRobots(data.robots || [])
+      const list = data.robots || []
+      setRobots(list)
+      if (list.length > 0) {
+        setCart(prev => prev.map(c => {
+          const fresh = list.find(r => r._id === c._id)
+          return fresh ? { ...c, name: fresh.name, price: fresh.price, currency: fresh.currency || 'XAF', billingCycle: fresh.billingCycle } : c
+        }))
+      }
     } catch { }
     setLoading(false)
   }
 
   const addToCart = (robot) => {
+    if (!isAuthenticated) {
+      navigate(`/login?redirect=/shop/robots/${robot.slug || ''}`)
+      return
+    }
     if (cart.find(c => c._id === robot._id)) return
-    setCart([...cart, { _id: robot._id, name: robot.name, price: robot.price, currency: robot.currency || 'USD', slug: robot.slug, color: robot.color }])
+    setCart([...cart, { _id: robot._id, name: robot.name, price: robot.price, currency: robot.currency || 'XAF', billingCycle: robot.billingCycle, slug: robot.slug, color: robot.color }])
   }
 
   const removeFromCart = (id) => {
@@ -103,7 +121,9 @@ export default function Shop() {
 
   const isInCart = (id) => cart.some(c => c._id === id)
   const isOwned = (id) => user?.purchasedBots?.includes(id)
-  const cartTotal = cart.reduce((s, c) => s + c.price, 0)
+  const cartTotal = cart.reduce((s, c) => s + Number(c.price || 0), 0)
+  const isCartXaf = cart.length > 0 && cart.every(i => String(i.currency || 'XAF').toUpperCase() === 'XAF')
+  const formattedCartTotal = isCartXaf ? `${Number(cartTotal || 0).toLocaleString('fr-FR')} XAF` : `$${cartTotal.toFixed(2)}`
 
   const handleCheckout = async () => {
     if (!isAuthenticated) {
@@ -120,9 +140,10 @@ export default function Shop() {
     setSubmitting(true)
     try {
       const payload = { items: cart.map(c => ({ botId: c._id })), paymentMethod }
-      if (paymentMethod === 'mobile_money') {
+      if (paymentMethod === 'mobile_money' || paymentMethod === 'ikeepay') {
         payload.mobileMoneyProvider = mmProvider
         payload.mobileMoneyNumber = mmNumber
+        payload.mobileMoneyCountry = mmCountry
       }
       const { data } = await shopAPI.createOrder(payload)
       setOrderResult(data)
@@ -376,12 +397,22 @@ export default function Shop() {
                       <div className="text-center">
                         <CreditCard className="h-10 w-10 text-violet-500 mx-auto mb-2" />
                         <h3 className="text-xl font-bold">Paiement</h3>
-                        <p className="text-sm text-muted-foreground">Total : <strong className="text-foreground">${cartTotal.toFixed(2)}</strong></p>
+                        <p className="text-sm text-muted-foreground">Total : <strong className="text-foreground">{formattedCartTotal}</strong></p>
                       </div>
 
                       <div>
                         <label className="text-sm font-medium mb-3 block">Méthode de paiement</label>
                         <div className="grid grid-cols-3 gap-3">
+                          {(payOptions?.mobileMoney?.enabled || payOptions?.ikeepay?.enabled) && (
+                            <button onClick={() => setPaymentMethod('mobile_money')}
+                              className={`p-4 rounded-xl border text-center transition-all ${
+                                paymentMethod === 'mobile_money' ? 'border-violet-500 bg-violet-500/5' : 'border-border hover:border-violet-500/30'
+                              }`}>
+                              <Smartphone className="h-6 w-6 mx-auto mb-2 text-green-500" />
+                              <p className="text-sm font-bold">Mobile Money</p>
+                              <p className="text-[10px] text-muted-foreground">MTN, Orange, Wave…</p>
+                            </button>
+                          )}
                           <button onClick={() => setPaymentMethod('usdt_trc20')}
                             className={`p-4 rounded-xl border text-center transition-all ${
                               paymentMethod === 'usdt_trc20' ? 'border-violet-500 bg-violet-500/5' : 'border-border hover:border-violet-500/30'
@@ -390,16 +421,6 @@ export default function Shop() {
                             <p className="text-sm font-bold">USDT</p>
                             <p className="text-[10px] text-muted-foreground">TRC-20 (Tron)</p>
                           </button>
-                          {payOptions?.mobileMoney?.enabled && (
-                            <button onClick={() => setPaymentMethod('mobile_money')}
-                              className={`p-4 rounded-xl border text-center transition-all ${
-                                paymentMethod === 'mobile_money' ? 'border-violet-500 bg-violet-500/5' : 'border-border hover:border-violet-500/30'
-                              }`}>
-                              <Smartphone className="h-6 w-6 mx-auto mb-2 text-green-500" />
-                              <p className="text-sm font-bold">Mobile Money</p>
-                              <p className="text-[10px] text-muted-foreground">MTN, Moov, Orange…</p>
-                            </button>
-                          )}
                           <button onClick={() => setPaymentMethod('binance_pay')}
                             className={`p-4 rounded-xl border text-center transition-all ${
                               paymentMethod === 'binance_pay' ? 'border-violet-500 bg-violet-500/5' : 'border-border hover:border-violet-500/30'
@@ -412,23 +433,38 @@ export default function Shop() {
                       </div>
 
                       {paymentMethod === 'mobile_money' && (
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-3 gap-2.5">
+                          <div>
+                            <label className="text-xs font-medium mb-1 block">Pays</label>
+                            <select value={mmCountry} onChange={e => setMmCountry(e.target.value)}
+                              className="h-10 w-full rounded-md border border-input bg-background px-2 text-sm">
+                              <option value="CM">Cameroun (CM)</option>
+                              <option value="CI">Côte d&apos;Ivoire (CI)</option>
+                              <option value="BJ">Bénin (BJ)</option>
+                              <option value="SN">Sénégal (SN)</option>
+                              <option value="TG">Togo (TG)</option>
+                              <option value="BF">Burkina (BF)</option>
+                              <option value="ML">Mali (ML)</option>
+                              <option value="GA">Gabon (GA)</option>
+                              <option value="CG">Congo (CG)</option>
+                            </select>
+                          </div>
                           <div>
                             <label className="text-xs font-medium mb-1 block">Opérateur</label>
                             <select value={mmProvider} onChange={e => setMmProvider(e.target.value)}
-                              className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
-                              <option value="mtn">MTN Mobile Money</option>
-                              <option value="moov">Moov Money</option>
+                              className="h-10 w-full rounded-md border border-input bg-background px-2 text-sm">
+                              <option value="mtn">MTN Money</option>
                               <option value="orange">Orange Money</option>
+                              <option value="moov">Moov Money</option>
                               <option value="wave">Wave</option>
                             </select>
                           </div>
                           <div>
-                            <label className="text-xs font-medium mb-1 block">Numéro (format intl)</label>
-                            <Input value={mmNumber} onChange={e => setMmNumber(e.target.value)} placeholder="22997000000" className="text-sm" />
+                            <label className="text-xs font-medium mb-1 block">Numéro (intl)</label>
+                            <Input value={mmNumber} onChange={e => setMmNumber(e.target.value)} placeholder="2376XXXXXXXX" className="text-sm" />
                           </div>
-                          <p className="col-span-2 text-[11px] text-muted-foreground">
-                            Une demande de paiement sera envoyée sur votre téléphone. Validez-la (code PIN) pour débloquer vos robots automatiquement.
+                          <p className="col-span-3 text-[11px] text-muted-foreground">
+                            Une demande de paiement sera envoyée sur votre téléphone. Validez-la pour débloquer vos robots automatiquement et recevoir l&apos;email.
                           </p>
                         </div>
                       )}
@@ -567,7 +603,32 @@ export default function Shop() {
                           ))}
                         </div>
                       )}
-                      <div className="flex gap-3 justify-center">
+                      <div className="flex gap-3 justify-center flex-wrap">
+                        {!orderConfirmed && paymentMethod === 'mobile_money' && orderResult?.order?._id && (
+                          <Button
+                            variant="gradient"
+                            disabled={verifyingPay}
+                            onClick={async () => {
+                              setVerifyingPay(true)
+                              try {
+                                const { data } = await shopAPI.verifyIkeepay(orderResult.order._id)
+                                if (data.confirmed) {
+                                  setOrderConfirmed(true)
+                                  fetchRobots()
+                                } else {
+                                  alert(data.message || 'Paiement en attente de confirmation.')
+                                }
+                              } catch (err) {
+                                alert(err.response?.data?.error || 'Vérification en cours.')
+                              } finally {
+                                setVerifyingPay(false)
+                              }
+                            }}
+                          >
+                            {verifyingPay ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : <CheckCircle2 className="h-4 w-4 mr-1.5" />}
+                            J&apos;ai payé — Vérifier
+                          </Button>
+                        )}
                         <Button variant="outline" onClick={() => { setCheckoutStep(null); setOrderResult(null); setOrderConfirmed(false) }}>
                           Continuer les achats
                         </Button>

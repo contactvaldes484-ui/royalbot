@@ -580,6 +580,22 @@ mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 6000 })
       console.warn('⚠️  Deriv init error (non-critical):', e.message);
     }
 
+    // Supprimer les anciens robots MT5 de démo pré-enregistrés afin que seuls les robots publiés par l'Admin/Vendeurs apparaissent
+    try {
+      const Bot = require('./models/Bot');
+      await Bot.deleteMany({
+        slug: {
+          $in: [
+            'unicorn-only-up-down-binarybot-vh',
+            'gold-scalper-pro-ea',
+            'eur-usd-quantum-sniper-ea',
+            'us30-nasdaq-trend-surfer',
+            'crypto-momentum-breakout-ea',
+          ],
+        },
+      }).catch(() => {});
+    } catch (_) {}
+
     copyTradingEngine.start();
     forexScanner.start().catch(err => console.error('Forex scanner start failed:', err.message));
   })

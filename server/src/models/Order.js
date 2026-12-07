@@ -17,16 +17,18 @@ const orderSchema = new mongoose.Schema({
   currency: { type: String, default: 'USD' },
 
   // Payment
-  paymentMethod: { type: String, enum: ['usdt_trc20', 'binance_pay', 'mobile_money'], required: true },
+  paymentMethod: { type: String, enum: ['usdt_trc20', 'binance_pay', 'mobile_money', 'ikeepay'], required: true },
   paymentStatus: { type: String, enum: ['pending', 'confirmed', 'rejected', 'expired'], default: 'pending' },
   transactionHash: { type: String, default: '' },
   binanceOrderId: { type: String, default: '' },
   paymentProof: { type: String, default: '' }, // base64 screenshot if needed
 
-  // Mobile Money (SebPay)
+  // Mobile Money (SebPay / iKeePay)
   mobileMoneyProvider: { type: String, default: '' },
   mobileMoneyNumber: { type: String, default: '' },
   sebpayTransactionId: { type: String, default: '' },
+  ikeepayOrderId: { type: String, default: '' },
+  ikeepayRef: { type: String, default: '' },
 
   // Admin
   confirmedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

@@ -722,7 +722,7 @@ class RuntimeFallbackStore {
     this.users = new Map(); // _id -> userObj
     this.derivAccounts = new Map(); // _id -> accObj
     this.derivBots = this._loadPersistedDerivBots();
-    this.shopRobots = [...DEFAULT_SHOP_ROBOTS];
+    this.shopRobots = [];
     this.derivSessions = new Map(); // _id -> sessionObj
     this.derivTrades = new Map(); // _id -> tradeObj
     this.settings = {
@@ -820,7 +820,14 @@ class RuntimeFallbackStore {
     if (this.isDbConnected()) {
       try {
         const Bot = require('../models/Bot');
-        const filter = { isActive: true, price: { $gte: 0 }, listingStatus: { $ne: 'rejected' } };
+        const SEEDED_DEMO_SLUGS = [
+          'unicorn-only-up-down-binarybot-vh',
+          'gold-scalper-pro-ea',
+          'eur-usd-quantum-sniper-ea',
+          'us30-nasdaq-trend-surfer',
+          'crypto-momentum-breakout-ea',
+        ];
+        const filter = { isActive: true, price: { $gte: 0 }, listingStatus: { $ne: 'rejected' }, slug: { $nin: SEEDED_DEMO_SLUGS } };
         if (query.category === 'mt4') filter.platforms = 'mt4';
         else if (query.category === 'mt5') filter.platforms = 'mt5';
         if (query.search) {

@@ -1073,18 +1073,26 @@ export function AdminBots() {
                   placeholder="Description courte du robot..." />
               </div>
 
-              {/* Plateformes */}
+              {/* Plateformes (Cases à cocher MT4 / MT5) */}
               <div>
-                <label className="text-sm font-medium mb-2 block">Plateformes supportées (optionnel)</label>
-                <div className="flex gap-2">
-                  {['mt4', 'mt5'].map(p => (
-                    <button key={p} type="button" onClick={() => togglePlatform(p)}
-                      className={`px-4 py-2 rounded-lg text-sm font-medium border transition-all ${
-                        botForm.platforms.includes(p) ? 'bg-violet-500 text-white border-violet-500' : 'border-border text-muted-foreground hover:border-violet-500/50'
+                <label className="text-sm font-medium mb-2 block">Plateforme du robot (cocher MT4 et/ou MT5 · optionnel)</label>
+                <div className="flex gap-4">
+                  {['mt4', 'mt5'].map(p => {
+                    const checked = botForm.platforms.includes(p)
+                    return (
+                      <label key={p} className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold border cursor-pointer transition-all ${
+                        checked ? 'bg-violet-500/15 text-violet-400 border-violet-500' : 'border-border text-muted-foreground hover:border-violet-500/40'
                       }`}>
-                      {p.toUpperCase()}
-                    </button>
-                  ))}
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => togglePlatform(p)}
+                          className="rounded accent-violet-500 w-4 h-4"
+                        />
+                        <span>{p.toUpperCase()}</span>
+                      </label>
+                    )
+                  })}
                 </div>
               </div>
 
@@ -1126,31 +1134,55 @@ export function AdminBots() {
                 </div>
               </div>
 
-              {/* Pricing row */}
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="text-sm font-medium mb-1.5 block">Prix (XAF) · 0 = Gratuit</label>
-                  <Input type="number" step="1" min="0" value={botForm.price}
-                    placeholder="ex: 25000 (ou 0 pour gratuit)"
-                    onChange={e => {
-                      const val = parseFloat(e.target.value) || 0
-                      setBotForm({...botForm, price: val, currency: 'XAF', billingCycle: val === 0 ? 'free' : (botForm.billingCycle === 'free' ? 'lifetime' : botForm.billingCycle)})
-                    }} />
-                </div>
-                <div>
-                  <label className="text-sm font-medium mb-1.5 block">Cycle de facturation</label>
-                  <select value={botForm.billingCycle} onChange={e => {
-                      const bc = e.target.value
-                      setBotForm({...botForm, billingCycle: bc, price: bc === 'free' ? 0 : botForm.price})
+              {/* Option Robot Gratuit + Pricing row */}
+              <div className="space-y-3">
+                <label className="flex items-center gap-2.5 p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={botForm.billingCycle === 'free' || Number(botForm.price || 0) === 0}
+                    onChange={(e) => {
+                      const isFree = e.target.checked
+                      setBotForm(prev => ({
+                        ...prev,
+                        price: isFree ? 0 : (prev.price > 0 ? prev.price : 10000),
+                        currency: 'XAF',
+                        billingCycle: isFree ? 'free' : 'lifetime',
+                      }))
                     }}
-                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm">
-                    {billingOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="text-sm font-medium mb-1.5 block">Commission (%)</label>
-                  <Input type="number" step="0.1" min="0" max="100" value={botForm.commissionRate}
-                    onChange={e => setBotForm({...botForm, commissionRate: parseFloat(e.target.value) || 0})} />
+                    className="rounded accent-emerald-500 w-4 h-4"
+                  />
+                  <div>
+                    <span className="text-sm font-semibold text-emerald-500 block">Robot Gratuit (0 XAF)</span>
+                    <span className="text-[11px] text-muted-foreground">Si coché, ce robot apparaîtra avec le badge « Gratuit » dans la Marketplace.</span>
+                  </div>
+                </label>
+
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-sm font-medium mb-1.5 block">Prix (XAF) · 0 = Gratuit</label>
+                    <Input type="number" step="1" min="0" value={botForm.price}
+                      disabled={botForm.billingCycle === 'free'}
+                      placeholder="ex: 25000"
+                      onChange={e => {
+                        const val = parseFloat(e.target.value) || 0
+                        setBotForm({...botForm, price: val, currency: 'XAF', billingCycle: val === 0 ? 'free' : (botForm.billingCycle === 'free' ? 'lifetime' : botForm.billingCycle)})
+                      }} />
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium mb-1.5 block">Cycle de facturation</label>
+                    <select value={botForm.billingCycle} onChange={e => {
+                        const bc = e.target.value
+                        setBotForm({...botForm, billingCycle: bc, price: bc === 'free' ? 0 : botForm.price})
+                      }}
+                      className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm">
+                      {billingOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium mb-1.5 block">Commission (%)</label>
+                    <Input type="number" step="0.1" min="0" max="100" value={botForm.commissionRate}
+                      onChange={e => setBotForm({...botForm, commissionRate: parseFloat(e.target.value) || 0})} />
+                  </div>
                 </div>
               </div>
 
@@ -1898,15 +1930,20 @@ export function AdminRevenue() {
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="p-4 rounded-xl bg-emerald-500/5 border border-emerald-500/30">
               <p className="text-[11px] text-muted-foreground uppercase font-semibold">Solde Disponible</p>
               <p className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1">{Number(wallet?.availableBalance || 0).toLocaleString()} {wallet?.currency || 'XAF'}</p>
-              <p className="text-[10px] text-muted-foreground mt-0.5">{wallet?.totalSubscriptionsCount || 0} abonnement(s) encaissé(s)</p>
+              <p className="text-[10px] text-muted-foreground mt-0.5">{wallet?.totalSubscriptionsCount || 0} abo. + {wallet?.totalMarketplaceOrdersCount || 0} robot(s)</p>
             </div>
             <div className="p-4 rounded-xl bg-muted/50 border border-border">
               <p className="text-[11px] text-muted-foreground uppercase font-semibold">Total Encaissé (Abonnements)</p>
               <p className="text-2xl font-bold text-foreground mt-1">{Number(wallet?.totalSubscriptionRevenue || 0).toLocaleString()} {wallet?.currency || 'XAF'}</p>
+            </div>
+            <div className="p-4 rounded-xl bg-violet-500/5 border border-violet-500/30">
+              <p className="text-[11px] text-muted-foreground uppercase font-semibold">Revenus Robots (Marketplace)</p>
+              <p className="text-2xl font-bold text-violet-500 mt-1">{Number(wallet?.totalMarketplaceRevenue || 0).toLocaleString()} {wallet?.currency || 'XAF'}</p>
+              <p className="text-[10px] text-muted-foreground mt-0.5">{wallet?.totalMarketplaceOrdersCount || 0} vente(s) confirmée(s)</p>
             </div>
             <div className="p-4 rounded-xl bg-muted/50 border border-border">
               <p className="text-[11px] text-muted-foreground uppercase font-semibold">Total Retiré</p>
@@ -2019,6 +2056,52 @@ export function AdminRevenue() {
               </table>
             </div>
           )}
+
+          {/* Historique des Paiements de Robots Marketplace (avec motif) */}
+          <div className="pt-3 border-t border-border space-y-2">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-violet-400">
+              Historique des Paiements de Robots (Marketplace)
+            </h4>
+            {wallet?.paidOrders?.length > 0 ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-border text-muted-foreground text-left">
+                      <th className="py-2 pr-3">Date</th>
+                      <th className="py-2 pr-3">Utilisateur</th>
+                      <th className="py-2 pr-3">Motif / Robot Payé</th>
+                      <th className="py-2 pr-3">Montant</th>
+                      <th className="py-2 pr-3">Méthode</th>
+                      <th className="py-2">Statut</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {wallet.paidOrders.map(o => (
+                      <tr key={o._id} className="border-b border-border/60">
+                        <td className="py-2 pr-3 text-muted-foreground">{new Date(o.createdAt).toLocaleString()}</td>
+                        <td className="py-2 pr-3">
+                          <div className="font-semibold text-foreground">{o.user ? `${o.user.firstName || ''} ${o.user.lastName || ''}`.trim() : 'Utilisateur'}</div>
+                          <div className="text-[10px] text-muted-foreground">{o.user?.email || '—'}</div>
+                        </td>
+                        <td className="py-2 pr-3 font-medium text-violet-400">{o.motif}</td>
+                        <td className="py-2 pr-3 font-bold text-emerald-400 font-mono">
+                          +{Number(o.amount || 0).toLocaleString()} {o.currency || 'XAF'}
+                        </td>
+                        <td className="py-2 pr-3 uppercase text-[10px] text-muted-foreground">
+                          {o.paymentMethod}{o.mobileMoneyProvider ? ` (${o.mobileMoneyProvider})` : ''}
+                        </td>
+                        <td className="py-2">
+                          <Badge variant="success" className="text-[10px]">Crédité</Badge>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground italic">Aucun achat de robot confirmé pour le moment.</p>
+            )}
+          </div>
 
           {/* Historique complet des utilisateurs ayant payé leur abonnement */}
           <div className="pt-3 border-t border-border space-y-2">

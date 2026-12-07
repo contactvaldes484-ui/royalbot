@@ -7,6 +7,7 @@ const VendorProfile = require('../models/VendorProfile');
 const { authenticate } = require('../middleware/auth');
 const usdtVerifier = require('../services/usdtVerifier');
 const sebpay = require('../services/sebpayService');
+const ikeepayService = require('../services/ikeepayService');
 const shopFulfill = require('../services/shopFulfill');
 const fallbackStore = require('../services/RuntimeFallbackStore');
 
@@ -98,8 +99,8 @@ router.post('/orders', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Votre panier est vide.' });
     }
 
-    if (!['usdt_trc20', 'binance_pay', 'mobile_money'].includes(paymentMethod)) {
-      return res.status(400).json({ error: 'Méthode de paiement invalide. Choisissez USDT (TRC-20), Binance Pay ou Mobile Money.' });
+    if (!['usdt_trc20', 'binance_pay', 'mobile_money', 'ikeepay'].includes(paymentMethod)) {
+      return res.status(400).json({ error: 'Méthode de paiement invalide. Choisissez Mobile Money, USDT (TRC-20) ou Binance Pay.' });
     }
 
     // Validate all items exist and get current prices
@@ -180,21 +181,94 @@ router.post('/orders', authenticate, async (req, res) => {
       };
     }
 
-    // ── Mobile Money : encaissement automatique via SebPay ──
-    if (paymentMethod === 'mobile_money') {
-      if (!sebpay.isConfigured()) {
-        await Order.deleteOne({ _id: order._id });
+    // ── Mobile Money (iKeePay ou SebPay) ──
+    if (paymentMethod === 'mobile_money' || paymentMethod === 'ikeepay') {
+      const safeDeleteOrder = async () => {
+        if (mongoose.connection.readyState === 1 && mongoose.Types.ObjectId.isValid(order._id)) {
+          await Order.deleteOne({ _id: order._id }).catch(() => {});
+        }
+      };
+
+      const ikeepayCreds = await ikeepayService.getCredentials().catch(() => ({ enabled: false }));
+      const sebpayReady = await sebpay.isConfigured().catch(() => false);
+      const useIkeepay = paymentMethod === 'ikeepay' || (ikeepayCreds.enabled && !sebpayReady);
+
+      if (useIkeepay) {
+        if (!ikeepayCreds.enabled || (!ikeepayCreds.secretKey && !ikeepayCreds.publicKey)) {
+          await safeDeleteOrder();
+          return res.status(503).json({ error: 'Le paiement Mobile Money (iKeePay) n\'est pas encore activé.' });
+        }
+        const amountToCharge = orderCurrency === 'XAF' ? Math.round(totalAmount) : Math.round(totalAmount * xofPerUsd);
+        const chargeCurrency = orderCurrency === 'XAF' ? 'XAF' : (ikeepayCreds.currency || 'XAF');
+        const extOrderId = `ORD_${order._id}_${Date.now()}`;
+        order.ikeepayOrderId = extOrderId;
+
+        if (mobileMoneyNumber && mobileMoneyProvider && ikeepayCreds.secretKey) {
+          try {
+            const payin = await ikeepayService.initPayin({
+              amount: amountToCharge,
+              currency: chargeCurrency,
+              country: mobileMoneyCountry || 'CM',
+              phoneNumber: mobileMoneyNumber,
+              operator: String(mobileMoneyProvider || 'MTN').toUpperCase(),
+              externalReference: extOrderId,
+              customerEmail: user?.email || 'client@royal-bot.online',
+              otp: mobileMoneyOtp,
+            });
+            order.ikeepayRef = payin.providerReference || extOrderId;
+            await order.save();
+            return res.status(201).json({
+              order,
+              paymentInstructions: {
+                method: 'Mobile Money (iKeePay)',
+                providerLink: payin.paymentLink || undefined,
+                amount: amountToCharge,
+                amountXof: amountToCharge,
+                currency: chargeCurrency,
+                orderId: extOrderId,
+              },
+              message: 'Demande de paiement Mobile Money envoyée. Validez sur votre téléphone puis cliquez sur Vérifier.',
+            });
+          } catch (err) {
+            await safeDeleteOrder();
+            return res.status(502).json({ error: `Échec de l'initiation du paiement Mobile Money : ${err.message}` });
+          }
+        } else {
+          await order.save();
+          const checkoutUrl = ikeepayService.buildCheckoutUrl({
+            publicKey: ikeepayCreds.publicKey,
+            amount: amountToCharge,
+            currency: chargeCurrency,
+            orderId: extOrderId,
+          });
+          return res.status(201).json({
+            order,
+            paymentInstructions: {
+              method: 'Mobile Money (iKeePay)',
+              providerLink: checkoutUrl,
+              amount: amountToCharge,
+              amountXof: amountToCharge,
+              currency: chargeCurrency,
+              orderId: extOrderId,
+            },
+            message: 'Lien de paiement Mobile Money généré.',
+          });
+        }
+      }
+
+      if (!sebpayReady) {
+        await safeDeleteOrder();
         return res.status(503).json({ error: 'Le paiement Mobile Money est momentanément indisponible.' });
       }
       if (!mobileMoneyNumber || !mobileMoneyProvider) {
-        await Order.deleteOne({ _id: order._id });
+        await safeDeleteOrder();
         return res.status(400).json({ error: 'Numéro et opérateur Mobile Money requis.' });
       }
       try {
         const collectionPayload = {
           phone: mobileMoneyNumber,
           operator: mobileMoneyProvider,
-          country: mobileMoneyCountry || 'BJ',
+          country: mobileMoneyCountry || 'CM',
           externalRef: `order_${order._id}`,
           otpCode: mobileMoneyOtp,
         };
@@ -205,11 +279,11 @@ router.post('/orders', authenticate, async (req, res) => {
         await order.save();
         return res.status(201).json({
           order,
-          paymentInstructions: { method: 'Mobile Money', providerLink: collection.providerLink, amountXof: collection.amount, currency: 'XOF' },
+          paymentInstructions: { method: 'Mobile Money', providerLink: collection.providerLink, amount: collection.amount, amountXof: collection.amount, currency: orderCurrency },
           message: 'Demande de paiement Mobile Money envoyée. Validez sur votre téléphone.',
         });
       } catch (err) {
-        await Order.deleteOne({ _id: order._id });
+        await safeDeleteOrder();
         return res.status(502).json({ error: `Échec de l'initiation du paiement Mobile Money: ${err.message}` });
       }
     }
@@ -317,6 +391,39 @@ router.put('/orders/:id/verify-usdt', authenticate, async (req, res) => {
     await order.save();
     const confirmed = await shopFulfill.confirmOrderPaid(order._id, { txRef: transactionHash, note: 'USDT on-chain auto' });
     res.json({ order: confirmed, confirmed: true, message: 'Paiement USDT confirmé. Robots débloqués !' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── AUTH: Verify iKeePay Mobile Money payment for an order ──────────
+router.post('/orders/:id/verify-ikeepay', authenticate, async (req, res) => {
+  try {
+    const order = await Order.findOne({ _id: req.params.id, user: req.user._id });
+    if (!order) return res.status(404).json({ error: 'Commande introuvable.' });
+    if (order.paymentStatus === 'confirmed') {
+      return res.json({ confirmed: true, order, message: 'Commande déjà confirmée !' });
+    }
+    const refsToTry = Array.from(new Set([order.ikeepayRef, order.ikeepayOrderId].filter(Boolean)));
+    let check = { ok: false, status: 'pending' };
+    for (const ref of refsToTry) {
+      check = await ikeepayService.verifyTransaction(ref).catch(() => ({ ok: false, status: 'pending' }));
+      if (check.ok || check.status === 'failed') break;
+    }
+    if (check.ok) {
+      order.ikeepayRef = check.providerReference || order.ikeepayRef;
+      await order.save();
+      const confirmed = await shopFulfill.confirmOrderPaid(order._id, {
+        txRef: check.providerReference || order.ikeepayRef,
+        note: `Confirmé automatiquement via iKeePay H2H (${check.providerReference || order.ikeepayOrderId})`,
+      });
+      return res.json({ confirmed: true, order: confirmed, message: 'Paiement confirmé ! Robots débloqués et envoyés par email.' });
+    }
+    return res.json({
+      confirmed: false,
+      status: check.status || 'pending',
+      message: check.status === 'failed' ? 'Paiement iKeePay échoué.' : 'Paiement en attente de validation sur votre téléphone.',
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

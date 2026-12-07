@@ -336,7 +336,13 @@ function MarketplaceSection() {
                   <h3 className="font-bold text-base mb-1">{robot.name}</h3>
                   <p className="text-xs text-muted-foreground mb-3 line-clamp-2">{robot.description}</p>
                   <div className="mt-auto pt-3 border-t flex items-center justify-between">
-                    <span className="text-xl font-bold">${robot.price}</span>
+                    <span className="text-xl font-bold">
+                      {(Number(robot.price || 0) === 0 || robot.billingCycle === 'free')
+                        ? 'Gratuit'
+                        : (String(robot.currency || 'USD').toUpperCase() === 'XAF'
+                          ? `${Number(robot.price || 0).toLocaleString('fr-FR')} XAF`
+                          : `$${robot.price}`)}
+                    </span>
                     <Button size="sm" variant="gradient" asChild>
                       <Link to={`/shop/robots/${robot.slug}`}>Détails <ArrowRight className="h-3.5 w-3.5 ml-1" /></Link>
                     </Button>

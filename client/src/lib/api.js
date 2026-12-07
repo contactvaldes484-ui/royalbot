@@ -302,6 +302,7 @@ export const shopAPI = {
   createOrder: (data) => api.post('/shop/orders', data),
   submitPayment: (orderId, data) => api.put(`/shop/orders/${orderId}/pay`, data),
   verifyUsdt: (orderId, transactionHash) => api.put(`/shop/orders/${orderId}/verify-usdt`, { transactionHash }),
+  verifyIkeepay: (orderId) => api.post(`/shop/orders/${orderId}/verify-ikeepay`),
   downloadRobot: (botId) => api.get(`/shop/robots/${botId}/download`, { responseType: 'blob' }),
   getMyOrders: () => api.get('/shop/orders'),
   getMyRobots: () => api.get('/shop/my-robots'),
