@@ -321,7 +321,12 @@ function MarketplaceSection() {
         <motion.div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5 max-w-6xl mx-auto" initial="hidden" whileInView="visible" viewport={{ once: true }} variants={stagger}>
           {robots.map(robot => (
             <motion.div key={robot._id} variants={fadeUp}>
-              <Card className="h-full hover:border-violet-500/30 transition-all">
+              <Card className="h-full hover:border-violet-500/30 transition-all overflow-hidden flex flex-col">
+                {robot.image && (
+                  <Link to={`/shop/robots/${robot.slug}`} className="block w-full bg-slate-950 border-b border-border/50">
+                    <img src={robot.image} alt={robot.name} className="w-full h-auto object-contain block" />
+                  </Link>
+                )}
                 <CardContent className="p-5 flex flex-col h-full">
                   <div className="flex items-start justify-between mb-3">
                     <div className="w-11 h-11 rounded-2xl flex items-center justify-center" style={{ backgroundColor: (robot.color || '#8b5cf6') + '20' }}>

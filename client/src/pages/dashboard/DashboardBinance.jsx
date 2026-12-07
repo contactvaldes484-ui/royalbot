@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { Navigate, Link, useLocation } from 'react-router-dom'
 import { Input } from '../../components/ui/input'
 import useStore from '../../store/useStore'
@@ -60,6 +60,7 @@ export default function DashboardBinance() {
 
   const [connectExchange, setConnectExchange] = useState('binance') // 'binance' | 'bybit'
   const [showConnectForm, setShowConnectForm] = useState(false)
+  const connectFormRef = useRef(null)
   const [connectForm, setConnectForm] = useState({ apiKey: '', apiSecret: '', label: '', market: 'both', isTestnet: true })
   const [showSecret, setShowSecret] = useState(false)
   const [connectLoading, setConnectLoading] = useState(false)
@@ -116,8 +117,19 @@ export default function DashboardBinance() {
     setConnectExchange(ex === 'bybit' ? 'bybit' : 'binance')
     setConnectForm(prev => ({ ...prev, isTestnet: true, market: mkt || 'spot' }))
     setShowConnectForm(true)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    setTimeout(() => {
+      connectFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 80)
   }
+
+  useEffect(() => {
+    if (showConnectForm && !loading) {
+      const t = setTimeout(() => {
+        connectFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }, 100)
+      return () => clearTimeout(t)
+    }
+  }, [showConnectForm, loading])
 
   useEffect(() => { if (tab === 'trades') fetchTrades() }, [tab])
 
@@ -374,6 +386,7 @@ export default function DashboardBinance() {
 
         {/* ── Formulaire de connexion ── */}
         {showConnectForm && (
+          <div ref={connectFormRef}>
           <BnCard style={{ borderColor: connectExchange === 'bybit' ? '#F7A600' : BN.yellow }}>
             <div className="p-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
@@ -508,6 +521,7 @@ export default function DashboardBinance() {
               </form>
             </div>
           </BnCard>
+          </div>
         )}
 
         {/* ── Tabs ── */}

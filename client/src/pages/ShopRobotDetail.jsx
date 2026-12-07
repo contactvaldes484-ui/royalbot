@@ -173,8 +173,8 @@ export default function ShopRobotDetail() {
         <motion.div className="max-w-5xl mx-auto" initial="hidden" animate="visible" variants={stagger}>
           <motion.div variants={fadeUp} className="mb-8 flex flex-col md:flex-row gap-6 items-start">
             {robot.image && (
-              <div className="w-full md:w-64 h-48 rounded-2xl overflow-hidden border border-border shrink-0 bg-slate-900">
-                <img src={robot.image} alt={robot.name} className="w-full h-full object-cover" />
+              <div className="w-full md:w-80 rounded-2xl overflow-hidden border border-border shrink-0 bg-slate-950">
+                <img src={robot.image} alt={robot.name} className="w-full h-auto object-contain block" />
               </div>
             )}
             <div className="flex-1 min-w-0">

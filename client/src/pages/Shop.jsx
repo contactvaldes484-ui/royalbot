@@ -661,24 +661,22 @@ export default function Shop() {
                 <motion.div key={robot._id} variants={fadeUp}>
                   <Card className="group hover:border-violet-500/30 transition-all duration-300 hover:shadow-lg hover:shadow-violet-500/5 h-full flex flex-col overflow-hidden">
                     {robot.image && (
-                      <Link to={`/shop/robots/${robot.slug}`} className="block w-full h-44 overflow-hidden bg-slate-900 border-b border-border/50">
+                      <Link to={`/shop/robots/${robot.slug}`} className="block w-full bg-slate-950 border-b border-border/50 overflow-hidden">
                         <img
                           src={robot.image}
                           alt={robot.name}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          className="w-full h-auto object-contain block group-hover:scale-[1.02] transition-transform duration-300"
                         />
                       </Link>
                     )}
                     <CardContent className="p-5 flex flex-col h-full">
                       {/* Header */}
                       <div className="flex items-start justify-between mb-3">
-                        <div className="w-12 h-12 rounded-2xl flex items-center justify-center overflow-hidden" style={{ backgroundColor: (robot.color || '#8b5cf6') + '20' }}>
-                          {robot.image ? (
-                            <img src={robot.image} alt={robot.name} className="w-full h-full object-cover" />
-                          ) : (
+                        {!robot.image ? (
+                          <div className="w-12 h-12 rounded-2xl flex items-center justify-center overflow-hidden" style={{ backgroundColor: (robot.color || '#8b5cf6') + '20' }}>
                             <Bot className="h-6 w-6" style={{ color: robot.color || '#8b5cf6' }} />
-                          )}
-                        </div>
+                          </div>
+                        ) : <div />}
                         <div className="flex gap-1 flex-wrap justify-end">
                           {(Number(robot.price || 0) === 0 || robot.billingCycle === 'free') && (
                             <Badge className="text-[9px] bg-emerald-500/20 text-emerald-400 border-emerald-500/40">Gratuit</Badge>
@@ -721,14 +719,10 @@ export default function Shop() {
                       </div>
 
                       {/* Stats */}
-                      <div className="grid grid-cols-3 gap-2 mb-4">
+                      <div className="grid grid-cols-2 gap-2 mb-4">
                         <div className="text-center p-1.5 rounded-lg bg-muted/50">
                           <p className="text-[9px] text-muted-foreground">Win Rate</p>
                           <p className="text-xs font-bold text-green-500">{robot.avgWinRate || 0}%</p>
-                        </div>
-                        <div className="text-center p-1.5 rounded-lg bg-muted/50">
-                          <p className="text-[9px] text-muted-foreground">Utilisateurs</p>
-                          <p className="text-xs font-bold">{robot.totalUsers || 0}</p>
                         </div>
                         <div className="text-center p-1.5 rounded-lg bg-muted/50">
                           <p className="text-[9px] text-muted-foreground">Capital min</p>
