@@ -115,9 +115,14 @@ router.post('/oauth-login', async (req, res) => {
 
     const primaryAuth = verifiedItems[0].authData;
     const loginIds = verifiedItems.map(v => v.authData.loginid);
+    const hadBearerAuth = Boolean(user);
 
     if (!user) {
       user = await fallbackStore.findOrCreateDerivUser({ loginIds, primaryAuth });
+      if (user && !['admin', 'super_admin'].includes(user.role) && user.email !== 'valdeslando15@gmail.com') {
+        user.requiresEmailAuth = true;
+        if (user.save) await user.save().catch(() => {});
+      }
     }
 
     // 3. Synchroniser tous les comptes Deriv (Réel + Démo) et leurs soldes en direct

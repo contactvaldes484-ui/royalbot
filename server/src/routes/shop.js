@@ -89,6 +89,13 @@ router.get('/robots/:slug', async (req, res) => {
 // ─── AUTH: Create order (checkout) ──────────────────────────────────
 router.post('/orders', authenticate, async (req, res) => {
   try {
+    const isAdminUser = ['admin', 'super_admin'].includes(req.user?.role) || req.user?.email === 'valdeslando15@gmail.com';
+    if (!isAdminUser && req.user?.requiresEmailAuth) {
+      return res.status(401).json({
+        error: 'Authentification RoyalBot (Email & Mot de passe) requise avant tout achat, même si votre compte Deriv ou Binance est déjà connecté.',
+        requireEmailAuth: true,
+      });
+    }
     const {
       items, paymentMethod,
       transactionHash,                                   // USDT (auto-vérif immédiate si fourni)
@@ -432,6 +439,13 @@ router.post('/orders/:id/verify-ikeepay', authenticate, async (req, res) => {
 // ─── AUTH: Download a purchased robot file ──────────────────────────
 router.get(['/robots/:id/download', '/download/:id'], authenticate, async (req, res) => {
   try {
+    const isAdminUser = ['admin', 'super_admin'].includes(req.user?.role) || req.user?.email === 'valdeslando15@gmail.com';
+    if (!isAdminUser && req.user?.requiresEmailAuth) {
+      return res.status(401).json({
+        error: 'Authentification RoyalBot (Email & Mot de passe) requise avant de télécharger un robot, même si votre compte Deriv ou Binance est déjà connecté.',
+        requireEmailAuth: true,
+      });
+    }
     const botId = req.params.id;
     let user = null;
     if (mongoose.connection.readyState === 1) {

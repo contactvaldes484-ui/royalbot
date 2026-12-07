@@ -88,6 +88,13 @@ export default function Login() {
           <CardDescription>Accédez à votre compte de trading</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {location.search.includes('reason=deriv_auth') && (
+            <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-semibold flex items-center gap-2">
+              <Zap className="h-4 w-4 shrink-0 text-amber-400" />
+              <span>Vous avez utilisé la connexion avec Deriv. Veuillez vous authentifier avec votre email et mot de passe RoyalBot (ou créer un compte) pour finaliser votre achat ou téléchargement, même si vos comptes Deriv ou Binance sont déjà connectés.</span>
+            </div>
+          )}
+
           {location.search.includes('buy=') && (
             <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-semibold flex items-center gap-2">
               <Zap className="h-4 w-4 shrink-0 text-emerald-400" />

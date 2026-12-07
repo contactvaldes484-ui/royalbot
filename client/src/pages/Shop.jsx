@@ -28,6 +28,7 @@ const formatShopPrice = (price, currency, billingCycle) => {
 
 export default function Shop() {
   const { isAuthenticated, user } = useStore()
+  const isFullyAuthenticated = isAuthenticated && !user?.requiresEmailAuth
   const navigate = useNavigate()
 
   const [robots, setRobots] = useState([])
@@ -107,8 +108,8 @@ export default function Shop() {
   }
 
   const addToCart = (robot) => {
-    if (!isAuthenticated) {
-      navigate(`/login?redirect=/shop/robots/${robot.slug || ''}`)
+    if (!isFullyAuthenticated) {
+      navigate(`/login?redirect=/shop/robots/${robot.slug || ''}${user?.requiresEmailAuth ? '&reason=deriv_auth' : ''}`)
       return
     }
     if (cart.find(c => c._id === robot._id)) return
@@ -126,8 +127,8 @@ export default function Shop() {
   const formattedCartTotal = isCartXaf ? `${Number(cartTotal || 0).toLocaleString('fr-FR')} XAF` : `$${cartTotal.toFixed(2)}`
 
   const handleCheckout = async () => {
-    if (!isAuthenticated) {
-      navigate('/login?redirect=/shop')
+    if (!isFullyAuthenticated) {
+      navigate(`/login?redirect=/shop${user?.requiresEmailAuth ? '&reason=deriv_auth' : ''}`)
       return
     }
     setCheckoutStep('payment')
@@ -767,8 +768,8 @@ export default function Shop() {
                               variant="gradient"
                               className="w-full font-bold text-xs bg-emerald-600 hover:bg-emerald-500"
                               onClick={() => {
-                                if (!isAuthenticated) {
-                                  navigate(`/login?redirect=/shop/robots/${robot.slug}`)
+                                if (!isFullyAuthenticated) {
+                                  navigate(`/login?redirect=/shop/robots/${robot.slug}${user?.requiresEmailAuth ? '&reason=deriv_auth' : ''}`)
                                   return
                                 }
                                 handleDownload(robot._id, robot.name)
@@ -777,7 +778,13 @@ export default function Shop() {
                               <Download className="h-4 w-4 mr-2" /> Télécharger gratuitement
                             </Button>
                           ) : isOwned(robot._id) ? (
-                            <Button variant="outline" className="w-full border-green-500/30 text-green-600" onClick={() => handleDownload(robot._id, robot.name)}>
+                            <Button variant="outline" className="w-full border-green-500/30 text-green-600" onClick={() => {
+                              if (!isFullyAuthenticated) {
+                                navigate(`/login?redirect=/shop/robots/${robot.slug}${user?.requiresEmailAuth ? '&reason=deriv_auth' : ''}`)
+                                return
+                              }
+                              handleDownload(robot._id, robot.name)
+                            }}>
                               <Download className="h-4 w-4 mr-2" /> Télécharger le robot
                             </Button>
                           ) : isInCart(robot._id) ? (
@@ -789,11 +796,11 @@ export default function Shop() {
                               variant="gradient"
                               className="w-full font-bold text-xs"
                               onClick={() => {
-                                addToCart(robot)
-                                if (!isAuthenticated) {
-                                  navigate(`/login?redirect=/shop&buy=${robot.slug}`)
+                                if (!isFullyAuthenticated) {
+                                  navigate(`/login?redirect=/shop&buy=${robot.slug}${user?.requiresEmailAuth ? '&reason=deriv_auth' : ''}`)
                                   return
                                 }
+                                addToCart(robot)
                                 setShowCart(true)
                               }}
                             >

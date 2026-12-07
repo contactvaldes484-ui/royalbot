@@ -29,7 +29,7 @@ function BybitLogo({ size = 20 }) {
 /**
  * Guide illustré « Connecter son compte Binance & Bybit » — diagrammes intégrés.
  */
-export default function BinanceConnectGuide({ variant = 'full', defaultOpen = false, initialExchange = 'binance' }) {
+export default function BinanceConnectGuide({ variant = 'full', defaultOpen = false, initialExchange = 'binance', onOpenTestnetConnect = null }) {
   const [open, setOpen] = useState(defaultOpen)
   const [exchange, setExchange] = useState(initialExchange) // 'binance' | 'binance_testnet' | 'bybit' | 'bybit_testnet'
 
@@ -63,9 +63,9 @@ export default function BinanceConnectGuide({ variant = 'full', defaultOpen = fa
           <div className="px-4 pb-4 space-y-3">
             <ExchangeToggle exchange={exchange} setExchange={setExchange} />
             {exchange === 'binance' && <BinanceSteps />}
-            {exchange === 'binance_testnet' && <BinanceTestnetSteps />}
+            {exchange === 'binance_testnet' && <BinanceTestnetSteps onOpenTestnetConnect={onOpenTestnetConnect} />}
             {exchange === 'bybit' && <BybitSteps />}
-            {exchange === 'bybit_testnet' && <BybitTestnetSteps />}
+            {exchange === 'bybit_testnet' && <BybitTestnetSteps onOpenTestnetConnect={onOpenTestnetConnect} />}
           </div>
         )}
       </BnCard>
@@ -93,9 +93,9 @@ export default function BinanceConnectGuide({ variant = 'full', defaultOpen = fa
       </div>
 
       {exchange === 'binance' && <BinanceSteps />}
-      {exchange === 'binance_testnet' && <BinanceTestnetSteps />}
+      {exchange === 'binance_testnet' && <BinanceTestnetSteps onOpenTestnetConnect={onOpenTestnetConnect} />}
       {exchange === 'bybit' && <BybitSteps />}
-      {exchange === 'bybit_testnet' && <BybitTestnetSteps />}
+      {exchange === 'bybit_testnet' && <BybitTestnetSteps onOpenTestnetConnect={onOpenTestnetConnect} />}
     </div>
   )
 }
@@ -187,7 +187,7 @@ function BinanceSteps() {
 }
 
 // ─── ÉTAPES BINANCE TESTNET (SPOT & FUTURES) ──────────────────────
-function BinanceTestnetSteps() {
+function BinanceTestnetSteps({ onOpenTestnetConnect }) {
   return (
     <div className="space-y-4 mt-1">
       <div className="p-3 rounded-xl text-xs flex items-start gap-2.5" style={{ background: `${BN.yellow}14`, border: `1px solid ${BN.yellow}44`, color: BN.text }}>
@@ -223,14 +223,27 @@ function BinanceTestnetSteps() {
         <a href="https://testnet.binancefuture.com/" target="_blank" rel="noopener noreferrer">
           <BnButton variant="outline" size="sm"><ExternalLink className="h-4 w-4" /> 3. Binance Futures Testnet</BnButton>
         </a>
-        <Link to="/dashboard/binance"><BnButton variant="primary" size="sm"><KeyRound className="h-4 w-4" /> Connecter mes clés Testnet</BnButton></Link>
+        {onOpenTestnetConnect ? (
+          <>
+            <BnButton variant="primary" size="sm" onClick={() => onOpenTestnetConnect('binance', 'spot')}>
+              <KeyRound className="h-4 w-4" /> Connecter mes clés Testnet (Spot)
+            </BnButton>
+            <BnButton variant="primary" size="sm" onClick={() => onOpenTestnetConnect('binance', 'futures')}>
+              <KeyRound className="h-4 w-4" /> Connecter mes clés Testnet (Futures)
+            </BnButton>
+          </>
+        ) : (
+          <Link to="/dashboard/binance?connect=1&testnet=1&exchange=binance&market=spot">
+            <BnButton variant="primary" size="sm"><KeyRound className="h-4 w-4" /> Connecter mes clés Testnet</BnButton>
+          </Link>
+        )}
       </div>
     </div>
   )
 }
 
 // ─── ÉTAPES BYBIT TESTNET ────────────────────────────────────────
-function BybitTestnetSteps() {
+function BybitTestnetSteps({ onOpenTestnetConnect }) {
   return (
     <div className="space-y-4 mt-1">
       <div className="p-3 rounded-xl text-xs flex items-start gap-2.5" style={{ background: '#F7A6001A', border: '1px solid #F7A60055', color: BN.text }}>
@@ -264,7 +277,15 @@ function BybitTestnetSteps() {
         <a href="https://testnet.bybit.com/app/user/api-management" target="_blank" rel="noopener noreferrer">
           <BnButton variant="outline" size="sm"><ExternalLink className="h-4 w-4" /> Ouvrir API Bybit Testnet</BnButton>
         </a>
-        <Link to="/dashboard/binance"><BnButton variant="primary" size="sm"><KeyRound className="h-4 w-4" /> Connecter mon Bybit Testnet</BnButton></Link>
+        {onOpenTestnetConnect ? (
+          <BnButton variant="primary" size="sm" onClick={() => onOpenTestnetConnect('bybit', 'both')}>
+            <KeyRound className="h-4 w-4" /> Connecter mon Bybit Testnet
+          </BnButton>
+        ) : (
+          <Link to="/dashboard/binance?connect=1&testnet=1&exchange=bybit">
+            <BnButton variant="primary" size="sm"><KeyRound className="h-4 w-4" /> Connecter mon Bybit Testnet</BnButton>
+          </Link>
+        )}
       </div>
     </div>
   )

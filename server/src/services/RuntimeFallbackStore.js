@@ -972,6 +972,8 @@ class RuntimeFallbackStore {
             lastName: parts.slice(1).join(' ') || primaryAuth.loginid || 'Deriv',
             email: rawEmail,
             password: crypto.randomBytes(16).toString('hex'),
+            authProvider: 'deriv',
+            requiresEmailAuth: true,
             referralCode: 'DT' + Math.random().toString(36).substring(2, 8).toUpperCase(),
             isVerified: true,
             isActive: true,
@@ -1004,6 +1006,8 @@ class RuntimeFallbackStore {
       firstName: parts[0] || 'Trader',
       lastName: parts.slice(1).join(' ') || primaryAuth.loginid || 'Deriv',
       email: rawEmail,
+      authProvider: 'deriv',
+      requiresEmailAuth: true,
     });
     this.users.set(String(newUser._id), newUser);
     return newUser;

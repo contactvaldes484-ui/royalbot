@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { Navigate, Link } from 'react-router-dom'
+import { Navigate, Link, useLocation } from 'react-router-dom'
 import { Input } from '../../components/ui/input'
 import useStore from '../../store/useStore'
 import { binanceAPI, bybitAPI } from '../../lib/api'
@@ -44,6 +44,7 @@ function BybitLogo({ size = 20 }) {
 }
 
 export default function DashboardBinance() {
+  const location = useLocation()
   const { user, platformSettings } = useStore()
   const isOwner = user?.email?.toLowerCase().trim() === 'valdeslando15@gmail.com'
   const isAdmin = isOwner || user?.role === 'admin' || user?.role === 'super_admin'
@@ -97,6 +98,27 @@ export default function DashboardBinance() {
   }
 
   useEffect(() => { fetchAll() }, [])
+  useEffect(() => {
+    const params = new URLSearchParams(location.search)
+    if (params.get('connect') === '1' || params.get('testnet') === '1') {
+      const ex = params.get('exchange') === 'bybit' ? 'bybit' : 'binance'
+      const mkt = ['spot', 'futures', 'both'].includes(params.get('market')) ? params.get('market') : 'both'
+      setTab('accounts')
+      setConnectExchange(ex)
+      setConnectForm(prev => ({ ...prev, isTestnet: params.get('testnet') !== '0', market: mkt }))
+      setShowConnectForm(true)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    }
+  }, [location.search])
+
+  const openTestnetConnectForm = (ex = 'binance', mkt = 'spot') => {
+    setTab('accounts')
+    setConnectExchange(ex === 'bybit' ? 'bybit' : 'binance')
+    setConnectForm(prev => ({ ...prev, isTestnet: true, market: mkt || 'spot' }))
+    setShowConnectForm(true)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
   useEffect(() => { if (tab === 'trades') fetchTrades() }, [tab])
 
   useEffect(() => {
@@ -533,8 +555,12 @@ export default function DashboardBinance() {
               </div></BnCard>
             ) : null}
 
-            {/* Guide illustré si aucun compte */}
-            {accounts.length === 0 && <BinanceConnectGuide variant="full" />}
+            {/* Guide illustré (Testnet & Live) */}
+            {accounts.length === 0 ? (
+              <BinanceConnectGuide variant="full" initialExchange="binance_testnet" onOpenTestnetConnect={openTestnetConnectForm} />
+            ) : (
+              <BinanceConnectGuide variant="compact" initialExchange="binance_testnet" onOpenTestnetConnect={openTestnetConnectForm} />
+            )}
 
             {accounts.length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

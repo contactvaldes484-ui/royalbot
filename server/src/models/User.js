@@ -6,7 +6,8 @@ const userSchema = new mongoose.Schema({
   lastName: { type: String, required: true, trim: true },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   password: { type: String, minlength: 6 },
-  authProvider: { type: String, enum: ['local'], default: 'local' },
+  authProvider: { type: String, enum: ['local', 'deriv'], default: 'local' },
+  requiresEmailAuth: { type: Boolean, default: false },
   // RBAC role (5 levels)
   // user: standard customer
   // premium: granted higher access manually (deprecated, kept for compat)

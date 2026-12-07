@@ -133,6 +133,8 @@ router.post('/login', checkLoginSecurity, async (req, res) => {
     const ip = req.clientIp || getClientIp(req);
     user.lastLogin = new Date();
     user.lastLoginIp = ip;
+    user.authProvider = 'local';
+    user.requiresEmailAuth = false;
     if (req.body.paidOrderId && fallbackStore.isDbConnected()) {
       try {
         const Subscription = require('../models/Subscription');

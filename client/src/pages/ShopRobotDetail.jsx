@@ -30,13 +30,14 @@ export default function ShopRobotDetail() {
   const { slug } = useParams()
   const navigate = useNavigate()
   const { isAuthenticated, user } = useStore()
+  const isFullyAuthenticated = isAuthenticated && !user?.requiresEmailAuth
 
   const owned = (id) => user?.purchasedBots?.includes(id)
 
   const handleBuy = () => {
     if (!robot) return
-    if (!isAuthenticated) {
-      navigate(`/login?redirect=/shop/robots/${robot.slug}`)
+    if (!isFullyAuthenticated) {
+      navigate(`/login?redirect=/shop/robots/${robot.slug}${user?.requiresEmailAuth ? '&reason=deriv_auth' : ''}`)
       return
     }
     try {
@@ -259,8 +260,8 @@ export default function ShopRobotDetail() {
                   size="lg"
                   className="bg-emerald-600 hover:bg-emerald-500 font-bold text-xs sm:text-sm"
                   onClick={() => {
-                    if (!isAuthenticated) {
-                      navigate(`/login?redirect=/shop/robots/${robot.slug}`)
+                    if (!isFullyAuthenticated) {
+                      navigate(`/login?redirect=/shop/robots/${robot.slug}${user?.requiresEmailAuth ? '&reason=deriv_auth' : ''}`)
                       return
                     }
                     handleDownload()
@@ -270,7 +271,13 @@ export default function ShopRobotDetail() {
                   <span>Télécharger Gratuitement</span>
                 </Button>
               ) : owned(robot._id) ? (
-                <Button variant="outline" size="lg" className="border-green-500/40 text-green-400 hover:bg-green-500/10 font-bold text-xs sm:text-sm" onClick={handleDownload}>
+                <Button variant="outline" size="lg" className="border-green-500/40 text-green-400 hover:bg-green-500/10 font-bold text-xs sm:text-sm" onClick={() => {
+                  if (!isFullyAuthenticated) {
+                    navigate(`/login?redirect=/shop/robots/${robot.slug}${user?.requiresEmailAuth ? '&reason=deriv_auth' : ''}`)
+                    return
+                  }
+                  handleDownload()
+                }}>
                   <Download className="h-4 w-4 mr-2" />
                   <span>Télécharger le Fichier du Robot</span>
                 </Button>
