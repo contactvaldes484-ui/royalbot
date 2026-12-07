@@ -18,29 +18,34 @@ router.get('/', async (req, res) => {
   }
 });
 
-// 2. Tester une explication en langage naturel de stratégie (sans sauvegarder)
+// 2. Tester une explication en langage naturel de stratégie ou un robot builtin (sans sauvegarder)
 router.post('/parse-prompt', async (req, res) => {
   try {
-    const { promptDescription } = req.body;
-    if (!promptDescription) return res.status(400).json({ error: 'Description de la stratégie requise.' });
+    const { promptDescription, prompt, key, strategyMode } = req.body;
+    const text = String(promptDescription || prompt || '').trim();
+    if (!text && !key) return res.status(400).json({ error: 'Description de la stratégie requise.' });
 
-    const parsed = strategyCompiler.parsePrompt(promptDescription);
+    const parsed = text
+      ? strategyCompiler.parsePrompt(text)
+      : { ok: true, parsed: { indicators: [{ name: 'EMA' }, { name: 'RSI' }, { name: 'ATR' }], buySignals: [{ indicator: 'BUILTIN', condition: 'institutional' }], sellSignals: [{ indicator: 'BUILTIN', condition: 'institutional' }], slMultiplier: 1.5, tpMultiplier: 3.0, minRiskReward: 2.0 } };
     if (!parsed.ok) return res.status(400).json({ error: parsed.error });
 
-    // Compiler et tester immédiatement sur des ticks simulés
-    const tempConfig = {
-      risk: {
-        slAtrMultiplier: parsed.parsed.slMultiplier,
-        tpAtrMultiplier: parsed.parsed.tpMultiplier,
-      },
-      indicatorsConfig: {
-        emaFast: 9,
-        emaSlow: 21,
-        emaTrend: 200,
-        rsiPeriod: 14,
-      },
-    };
-    const signalFn = strategyCompiler.compileStrategyFunction(tempConfig);
+    let signalFn = (strategyMode === 'builtin' && key) ? cryptoCatalog.getStrategyFn(key) : null;
+    if (!signalFn) {
+      const tempConfig = {
+        risk: {
+          slAtrMultiplier: parsed.parsed.slMultiplier,
+          tpAtrMultiplier: parsed.parsed.tpMultiplier,
+        },
+        indicatorsConfig: {
+          emaFast: 9,
+          emaSlow: 21,
+          emaTrend: 200,
+          rsiPeriod: 14,
+        },
+      };
+      signalFn = strategyCompiler.compileStrategyFunction(tempConfig);
+    }
     const simulation = strategyCompiler.testStrategyOnSample(signalFn);
 
     res.json({
@@ -56,7 +61,14 @@ router.post('/parse-prompt', async (req, res) => {
 // 3. Créer un nouveau robot personnalisé
 router.post('/', async (req, res) => {
   try {
-    const { name, key, tier, promptDescription, strategyMode, symbols, timeframe, minCapital, winRate, risk, indicatorsConfig } = req.body;
+    const name = req.body.name;
+    const key = req.body.key || req.body.robotKey;
+    const tier = req.body.tier || req.body.minPlan;
+    const promptDescription = req.body.promptDescription ?? req.body.strategyPrompt ?? '';
+    const strategyMode = req.body.strategyMode || req.body.strategyType;
+    const strategyTitle = req.body.strategyTitle || req.body.description;
+    const winRate = req.body.winRate || (req.body.winRateTarget ? `${req.body.winRateTarget}%` : undefined);
+    const { symbols, timeframe, minCapital, risk, indicatorsConfig, isActive } = req.body;
     if (!name) return res.status(400).json({ error: 'Le nom du robot est requis.' });
 
     const generatedKey = (key || name).toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
@@ -66,10 +78,10 @@ router.post('/', async (req, res) => {
     const saved = await cryptoCatalog.saveRobot({
       key: generatedKey,
       name,
-      tier: tier || 'starter',
-      strategyTitle: req.body.strategyTitle || (promptDescription ? 'Stratégie Personnalisée Admin' : 'Stratégie Algorithmique'),
+      tier: tier || 'free',
+      strategyTitle: strategyTitle || (promptDescription ? 'Stratégie Personnalisée Admin' : 'Stratégie Algorithmique'),
       strategyMode: strategyMode || (promptDescription ? 'prompt_nl' : 'builtin'),
-      promptDescription: promptDescription || '',
+      promptDescription,
       symbols: symbols && symbols.length ? symbols : ['BTCUSDT', 'ETHUSDT'],
       timeframe: timeframe || '5m',
       minCapital: minCapital || 10,
@@ -77,7 +89,7 @@ router.post('/', async (req, res) => {
       badge: req.body.badge || 'Admin Custom',
       risk: risk || { slAtrMultiplier: 1.5, tpAtrMultiplier: 3.0, maxOpenTrades: 2 },
       indicatorsConfig: indicatorsConfig || {},
-      isActive: true,
+      isActive: isActive !== false,
       isDefault: false,
     });
 
@@ -93,9 +105,29 @@ router.put('/:key', async (req, res) => {
     const { key } = req.params;
     const updateData = { ...req.body };
     delete updateData._id;
+    if (updateData.strategyType && !updateData.strategyMode) updateData.strategyMode = updateData.strategyType;
+    if (updateData.strategyPrompt !== undefined && updateData.promptDescription === undefined) updateData.promptDescription = updateData.strategyPrompt;
+    if (updateData.description && !updateData.strategyTitle) updateData.strategyTitle = updateData.description;
+    if (updateData.minPlan && !updateData.tier) updateData.tier = updateData.minPlan;
+    if (updateData.winRateTarget !== undefined && !updateData.winRate) updateData.winRate = `${updateData.winRateTarget}%`;
 
     const saved = await cryptoCatalog.saveRobot({ ...updateData, key });
     res.json({ success: true, robot: saved, message: `Robot « ${saved.name} » et stratégie mis à jour avec succès.` });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 4b. Activer / désactiver un robot
+router.put('/:key/toggle', async (req, res) => {
+  try {
+    const { key } = req.params;
+    const bot = await CryptoRobotConfig.findOne({ $or: [{ key }, ...(key.match(/^[0-9a-fA-F]{24}$/) ? [{ _id: key }] : [])] });
+    if (!bot) return res.status(404).json({ error: 'Robot introuvable.' });
+    bot.isActive = !bot.isActive;
+    await bot.save();
+    await cryptoCatalog.reloadAll();
+    res.json({ success: true, robot: bot });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

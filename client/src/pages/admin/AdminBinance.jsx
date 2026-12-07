@@ -20,6 +20,22 @@ const TABS = [
 
 const fmtUSD = (n) => `${(n ?? 0) >= 0 ? '' : '-'}$${Math.abs(n ?? 0).toLocaleString('fr-FR', { maximumFractionDigits: 2 })}`
 
+function buildStrategyPrompt(r = {}) {
+  if (r.promptDescription && String(r.promptDescription).trim()) return r.promptDescription
+  if (r.strategyPrompt && String(r.strategyPrompt).trim()) return r.strategyPrompt
+  const ic = r.indicatorsConfig || {}
+  const emaF = ic.emaFast || 9
+  const emaS = ic.emaSlow || 21
+  const emaT = ic.emaTrend || 200
+  const rsiP = ic.rsiPeriod || 14
+  const rsiOB = ic.rsiOverbought || 70
+  const rsiOS = ic.rsiOversold || 30
+  const sl = r.risk?.slAtrMultiplier || 1.5
+  const tp = r.risk?.tpAtrMultiplier || 3.0
+  const title = r.strategyTitle || r.description || r.name || r.key || 'Institutionnelle'
+  return `Stratégie ${title} : Acheter quand EMA(${emaF}) croise au-dessus de EMA(${emaS}) au-dessus de EMA(${emaT}), RSI(${rsiP}) en rebond (survente < ${rsiOS}), MACD haussier ou Sweep de liquidité SMC. Vendre quand RSI(${rsiP}) > ${rsiOB} (surachat) ou croisement baissier EMA/MACD. SL à ${sl}x ATR et TP à ${tp}x ATR.`
+}
+
 export default function AdminBinance() {
   const [stats, setStats] = useState({})
   const [tab, setTab] = useState('catalog')
@@ -32,12 +48,13 @@ export default function AdminBinance() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
-  // Modal création / édition de robot & stratégie IA
+  // Modal création / édition & test rapide de robot
   const [showRobotModal, setShowRobotModal] = useState(false)
   const [editingRobot, setEditingRobot] = useState(null)
   const [catalogSaving, setCatalogSaving] = useState(false)
   const [testPromptLoading, setTestPromptLoading] = useState(false)
   const [testPromptResult, setTestPromptResult] = useState(null)
+  const [quickTestModal, setQuickTestModal] = useState(null) // { robot, loading, result, error }
   const [robotForm, setRobotForm] = useState({
     robotKey: '',
     name: '',
@@ -129,19 +146,18 @@ export default function AdminBinance() {
   }
 
   const handleTestPrompt = async () => {
-    if (!robotForm.strategyPrompt) return
+    const promptText = String(robotForm.strategyPrompt || '').trim() || buildStrategyPrompt(robotForm)
+    if (!robotForm.strategyPrompt) {
+      setRobotForm(prev => ({ ...prev, strategyPrompt: promptText }))
+    }
     setTestPromptLoading(true)
     setTestPromptResult(null)
+    setError('')
     try {
       const { data } = await adminCryptoRobotsAPI.parsePrompt({
-        prompt: robotForm.strategyPrompt,
-        sampleTicks: [
-          { close: 64500, high: 64600, low: 64400, volume: 100 },
-          { close: 64600, high: 64750, low: 64500, volume: 140 },
-          { close: 64700, high: 64800, low: 64620, volume: 180 },
-          { close: 64900, high: 64950, low: 64700, volume: 220 },
-          { close: 65150, high: 65200, low: 64850, volume: 290 },
-        ],
+        promptDescription: promptText,
+        key: editingRobot?.key || robotForm.robotKey || undefined,
+        strategyMode: robotForm.strategyType || 'prompt_nl',
       })
       setTestPromptResult(data)
     } catch (err) {
@@ -151,18 +167,56 @@ export default function AdminBinance() {
     }
   }
 
+  const handleQuickTestRobot = async (r) => {
+    const promptText = buildStrategyPrompt(r)
+    setQuickTestModal({ robot: r, loading: true, result: null, error: null, promptText })
+    try {
+      const { data } = await adminCryptoRobotsAPI.parsePrompt({
+        promptDescription: promptText,
+        key: r.key || r.robotKey,
+        strategyMode: r.strategyMode || r.strategyType || 'builtin',
+      })
+      setQuickTestModal({ robot: r, loading: false, result: data, error: null, promptText })
+    } catch (err) {
+      setQuickTestModal({
+        robot: r,
+        loading: false,
+        result: null,
+        error: err.response?.data?.error || 'Erreur lors du test du robot.',
+        promptText,
+      })
+    }
+  }
+
   const handleSaveRobot = async (e) => {
     e.preventDefault()
     setCatalogSaving(true)
+    setError('')
     try {
+      const parsedSymbols = typeof robotForm.symbols === 'string'
+        ? robotForm.symbols.split(',').map(s => s.trim().toUpperCase()).filter(Boolean)
+        : robotForm.symbols
       const payload = {
-        ...robotForm,
-        symbols: typeof robotForm.symbols === 'string'
-          ? robotForm.symbols.split(',').map(s => s.trim().toUpperCase()).filter(Boolean)
-          : robotForm.symbols,
+        key: robotForm.robotKey,
+        name: robotForm.name,
+        strategyTitle: robotForm.description || robotForm.name,
+        tier: robotForm.minPlan || 'free',
+        strategyMode: robotForm.strategyType || 'prompt_nl',
+        promptDescription: robotForm.strategyPrompt || buildStrategyPrompt(robotForm),
+        symbols: parsedSymbols,
+        timeframe: robotForm.timeframe || '5m',
+        winRate: `${robotForm.winRateTarget || 85}%`,
+        minCapital: 10,
+        risk: {
+          slAtrMultiplier: Number(robotForm.stopLossPct) || 1.5,
+          tpAtrMultiplier: Number(robotForm.takeProfitPct) || 3.0,
+          maxOpenTrades: 2,
+        },
+        isActive: robotForm.isActive !== false,
       }
       if (editingRobot) {
-        await adminCryptoRobotsAPI.updateRobot(editingRobot._id, payload)
+        const keyOrId = editingRobot.key || editingRobot.robotKey || editingRobot._id
+        await adminCryptoRobotsAPI.updateRobot(keyOrId, payload)
       } else {
         await adminCryptoRobotsAPI.createRobot(payload)
       }
@@ -262,24 +316,26 @@ export default function AdminBinance() {
             onToggle={handleToggleRobot}
             onDelete={handleDeleteRobot}
             onResetDefaults={handleResetDefaults}
+            onTest={handleQuickTestRobot}
             onEdit={(r) => {
               setEditingRobot(r)
+              const parsedWr = parseInt(String(r.winRate || r.winRateTarget || '85'), 10) || 85
               setRobotForm({
-                robotKey: r.robotKey,
-                name: r.name,
-                description: r.description || '',
-                minPlan: r.minPlan || 'free',
-                strategyType: r.strategyType || 'prompt_nl',
-                strategyPrompt: r.strategyPrompt || '',
+                robotKey: r.key || r.robotKey || '',
+                name: r.name || '',
+                description: r.strategyTitle || r.description || '',
+                minPlan: r.tier || r.minPlan || 'free',
+                strategyType: r.strategyMode || r.strategyType || 'builtin',
+                strategyPrompt: buildStrategyPrompt(r),
                 builtinStrategy: r.builtinStrategy || 'scalper_pro',
                 symbols: (r.symbols || []).join(', '),
                 timeframe: r.timeframe || '5m',
                 exchanges: r.exchanges || ['binance', 'bybit'],
-                winRateTarget: r.winRateTarget || 88,
+                winRateTarget: parsedWr,
                 maxLeverage: r.maxLeverage || 10,
                 riskPerTradePct: r.riskPerTradePct || 2,
-                stopLossPct: r.stopLossPct || 1.5,
-                takeProfitPct: r.takeProfitPct || 3.0,
+                stopLossPct: r.risk?.slAtrMultiplier || r.stopLossPct || 1.5,
+                takeProfitPct: r.risk?.tpAtrMultiplier || r.takeProfitPct || 3.0,
                 isActive: r.isActive !== false,
               })
               setTestPromptResult(null)
@@ -293,7 +349,7 @@ export default function AdminBinance() {
                 description: '',
                 minPlan: 'free',
                 strategyType: 'prompt_nl',
-                strategyPrompt: '',
+                strategyPrompt: 'Acheter quand EMA(9) croise au-dessus de EMA(21) avec RSI(14) < 35 et confirmation MACD haussier. Vendre quand RSI(14) > 70. SL à 1.5x ATR et TP à 3.0x ATR.',
                 builtinStrategy: 'scalper_pro',
                 symbols: 'BTCUSDT, ETHUSDT, SOLUSDT',
                 timeframe: '5m',
@@ -335,6 +391,111 @@ export default function AdminBinance() {
           testLoading={testPromptLoading}
           testResult={testPromptResult}
         />
+      )}
+
+      {quickTestModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div
+            className="w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl text-sm"
+            style={{ background: BN.surface, border: `1px solid ${BN.border}` }}
+          >
+            <div className="flex items-center justify-between pb-3" style={{ borderBottom: `1px solid ${BN.border}` }}>
+              <div className="flex items-center gap-2">
+                <Play className="h-5 w-5 text-emerald-400" />
+                <h3 className="text-base font-bold" style={{ color: BN.text }}>
+                  Test &amp; Simulation — {quickTestModal.robot?.name}
+                </h3>
+              </div>
+              <button type="button" onClick={() => setQuickTestModal(null)} style={{ color: BN.sub }}>
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-3 rounded-xl text-xs" style={{ background: BN.surface2, border: `1px solid ${BN.border}` }}>
+              <p className="font-semibold mb-1" style={{ color: BN.yellow }}>Logique de trading évaluée :</p>
+              <p style={{ color: BN.sub }}>{quickTestModal.promptText}</p>
+            </div>
+
+            {quickTestModal.loading ? (
+              <div className="py-8 text-center space-y-2">
+                <Loader2 className="h-7 w-7 mx-auto animate-spin text-emerald-400" />
+                <p className="text-xs" style={{ color: BN.sub }}>Simulation sur 120 bougies en cours...</p>
+              </div>
+            ) : quickTestModal.error ? (
+              <div className="p-3 rounded-lg text-xs" style={{ background: `${BN.red}1A`, color: BN.red }}>
+                {quickTestModal.error}
+              </div>
+            ) : quickTestModal.result && (
+              <div className="p-4 rounded-xl space-y-2 text-xs font-mono" style={{ background: '#0B0E11', border: `1px solid ${BN.border}` }}>
+                <div className="flex items-center justify-between">
+                  <span className="font-bold" style={{ color: BN.green }}>
+                    ✓ {quickTestModal.result.simulation?.status || 'Compilation réussie'}
+                  </span>
+                  <span style={{ color: BN.yellow }}>
+                    {quickTestModal.result.simulation?.testedBars || 120} bougies testées
+                  </span>
+                </div>
+                <div style={{ color: BN.sub }}>
+                  Indicateurs détectés : <span style={{ color: BN.text }}>
+                    {(quickTestModal.result.parsed?.indicators || []).map(i => i.name).join(', ') || 'EMA, RSI, ATR'}
+                  </span>
+                </div>
+                <div style={{ color: BN.sub }}>
+                  Risk Management : <span style={{ color: BN.text }}>
+                    SL {quickTestModal.result.parsed?.slMultiplier || 1.5}x ATR · TP {quickTestModal.result.parsed?.tpMultiplier || 3.0}x ATR
+                  </span>
+                </div>
+                <div style={{ color: BN.sub }}>
+                  Signal actuel sur dernier tick :{' '}
+                  <strong style={{ color: BN.yellow }}>
+                    {quickTestModal.result.simulation?.evaluatedSignal
+                      ? `${String(quickTestModal.result.simulation.evaluatedSignal.type || '').toUpperCase()} (${quickTestModal.result.simulation.evaluatedSignal.reason || 'Signal valide'})`
+                      : 'ATTENTE (filtre haute précision actif)'}
+                  </strong>
+                </div>
+              </div>
+            )}
+
+            <div className="flex gap-2 pt-2">
+              <BnButton
+                type="button"
+                variant="dark"
+                className="w-1/2"
+                onClick={() => {
+                  const r = quickTestModal.robot
+                  setQuickTestModal(null)
+                  setEditingRobot(r)
+                  const parsedWr = parseInt(String(r.winRate || r.winRateTarget || '85'), 10) || 85
+                  setRobotForm({
+                    robotKey: r.key || r.robotKey || '',
+                    name: r.name || '',
+                    description: r.strategyTitle || r.description || '',
+                    minPlan: r.tier || r.minPlan || 'free',
+                    strategyType: r.strategyMode || r.strategyType || 'builtin',
+                    strategyPrompt: buildStrategyPrompt(r),
+                    builtinStrategy: r.builtinStrategy || 'scalper_pro',
+                    symbols: (r.symbols || []).join(', '),
+                    timeframe: r.timeframe || '5m',
+                    exchanges: r.exchanges || ['binance', 'bybit'],
+                    winRateTarget: parsedWr,
+                    maxLeverage: r.maxLeverage || 10,
+                    riskPerTradePct: r.riskPerTradePct || 2,
+                    stopLossPct: r.risk?.slAtrMultiplier || r.stopLossPct || 1.5,
+                    takeProfitPct: r.risk?.tpAtrMultiplier || r.takeProfitPct || 3.0,
+                    isActive: r.isActive !== false,
+                  })
+                  setTestPromptResult(quickTestModal.result || null)
+                  setShowRobotModal(true)
+                }}
+              >
+                <Edit className="h-3.5 w-3.5" /> Modifier la stratégie
+              </BnButton>
+              <BnButton type="button" variant="primary" className="w-1/2" onClick={() => setQuickTestModal(null)}>
+                Fermer
+              </BnButton>
+            </div>
+          </div>
+        </div>
       )}
     </BnPage>
   )
@@ -595,7 +756,7 @@ function ReferralsView({ refSettings, setRefSettings, onSubmit, saving, msg }) {
   )
 }
 
-function CryptoCatalogView({ catalog, onToggle, onDelete, onResetDefaults, onEdit, onNew }) {
+function CryptoCatalogView({ catalog, onToggle, onDelete, onResetDefaults, onTest, onEdit, onNew }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
@@ -629,23 +790,23 @@ function CryptoCatalogView({ catalog, onToggle, onDelete, onResetDefaults, onEdi
             <tbody>
               {catalog.length === 0 && <EmptyRow span={8} />}
               {catalog.map((r) => (
-                <Row key={r._id || r.robotKey}>
+                <Row key={r._id || r.key || r.robotKey}>
                   <Td>
                     <div className="font-semibold flex items-center gap-1.5" style={{ color: BN.text }}>
                       <span>{r.name}</span>
                     </div>
-                    <div className="font-mono text-[11px]" style={{ color: BN.sub }}>{r.robotKey}</div>
-                    {r.description && <div className="text-[11px] truncate max-w-xs mt-0.5" style={{ color: BN.sub }}>{r.description}</div>}
+                    <div className="font-mono text-[11px]" style={{ color: BN.sub }}>{r.key || r.robotKey}</div>
+                    {(r.strategyTitle || r.description) && <div className="text-[11px] truncate max-w-xs mt-0.5" style={{ color: BN.sub }}>{r.strategyTitle || r.description}</div>}
                   </Td>
 
                   <Td>
-                    {r.strategyType === 'prompt_nl' ? (
+                    {(r.strategyMode || r.strategyType) === 'prompt_nl' ? (
                       <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-500/10 text-purple-400 border border-purple-500/30 flex items-center gap-1 w-fit">
                         <Sparkles className="h-3 w-3" /> IA Langage Naturel
                       </span>
-                    ) : r.strategyType === 'builtin' ? (
+                    ) : (r.strategyMode || r.strategyType) === 'builtin' ? (
                       <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/30 flex items-center gap-1 w-fit">
-                        <Sliders className="h-3 w-3" /> Institutionnel ({r.builtinStrategy || 'algo'})
+                        <Sliders className="h-3 w-3" /> Institutionnel ({r.key || r.builtinStrategy || 'algo'})
                       </span>
                     ) : (
                       <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-500/10 text-blue-400 border border-blue-500/30 flex items-center gap-1 w-fit">
@@ -669,17 +830,17 @@ function CryptoCatalogView({ catalog, onToggle, onDelete, onResetDefaults, onEdi
                   </Td>
 
                   <Td right>
-                    <span className="font-bold text-sm" style={{ color: BN.green }}>{r.winRateTarget || 85}%</span>
+                    <span className="font-bold text-sm" style={{ color: BN.green }}>{r.winRate || `${r.winRateTarget || 85}%`}</span>
                   </Td>
 
                   <Td>
-                    <BnBadge color={BN.sub}>{r.minPlan || 'free'}</BnBadge>
+                    <BnBadge color={BN.sub}>{r.tier || r.minPlan || 'free'}</BnBadge>
                   </Td>
 
                   <Td>
                     <button
                       type="button"
-                      onClick={() => onToggle(r._id)}
+                      onClick={() => onToggle(r.key || r._id)}
                       className={`px-2 py-0.5 rounded text-[10px] font-bold transition ${
                         r.isActive !== false ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-red-500/20 text-red-400 border border-red-500/30'
                       }`}
@@ -692,10 +853,10 @@ function CryptoCatalogView({ catalog, onToggle, onDelete, onResetDefaults, onEdi
                     <div className="flex items-center justify-end gap-1">
                       <button
                         type="button"
-                        onClick={() => { onEdit(r); }}
+                        onClick={() => onTest(r)}
                         className="p-1 rounded text-xs transition text-emerald-400 hover:text-emerald-300"
                         style={{ border: `1px solid ${BN.border}` }}
-                        title="Tester / Configurer ce robot"
+                        title="Lancer le test / simulation du robot"
                       >
                         <Play className="h-3.5 w-3.5" />
                       </button>
@@ -710,7 +871,7 @@ function CryptoCatalogView({ catalog, onToggle, onDelete, onResetDefaults, onEdi
                       </button>
                       <button
                         type="button"
-                        onClick={() => onDelete(r._id)}
+                        onClick={() => onDelete(r.key || r._id)}
                         className="p-1 rounded text-xs transition text-rose-400 hover:text-rose-300"
                         style={{ border: `1px solid ${BN.border}` }}
                         title="Supprimer le robot"
@@ -844,50 +1005,56 @@ function RobotEditModal({
               )}
             </div>
 
-            {/* Zone Prompt en Langage Naturel */}
-            {robotForm.strategyType === 'prompt_nl' && (
-              <div className="space-y-2 pt-2 border-t" style={{ borderColor: `${BN.border}88` }}>
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-medium" style={{ color: BN.sub }}>
-                    Décrivez la logique de trading (indicateurs, conditions d'achat et de vente) :
-                  </label>
-                  <button
-                    type="button"
-                    onClick={onTestPrompt}
-                    disabled={testLoading || !robotForm.strategyPrompt}
-                    className="px-2.5 py-1 rounded text-xs font-bold transition flex items-center gap-1.5"
-                    style={{ background: `${BN.yellow}26`, color: BN.yellow, border: `1px solid ${BN.yellow}4D` }}
-                  >
-                    {testLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />}
-                    Tester &amp; Compiler
-                  </button>
-                </div>
-
-                <textarea
-                  rows={3}
-                  value={robotForm.strategyPrompt}
-                  onChange={e => setRobotForm({ ...robotForm, strategyPrompt: e.target.value })}
-                  placeholder="Ex: Acheter quand RSI(14) est inférieur à 30 et EMA(9) croise au-dessus de EMA(21). Vendre quand RSI dépasse 70 ou lorsque le Take Profit de 3% est atteint."
-                  className="w-full p-2.5 rounded-lg text-xs outline-none font-mono"
-                  style={{ background: BN.surface, color: BN.text, border: `1px solid ${BN.border}` }}
-                />
-
-                {testResult && (
-                  <div className="p-3 rounded-lg space-y-1.5 text-xs font-mono" style={{ background: '#0B0E11', border: `1px solid ${BN.border}` }}>
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-bold" style={{ color: BN.green }}>✓ Compilation réussie</span>
-                      <span style={{ color: BN.sub }}>Signal Test : <strong style={{ color: BN.yellow }}>{testResult.testSignal || 'HOLD'}</strong></span>
-                    </div>
-                    <div className="text-[11px]" style={{ color: BN.sub }}>
-                      Indicateurs détectés : {testResult.analysis?.indicatorsDetected?.join(', ') || 'RSI, EMA'}
-                    </div>
-                    <div className="text-[11px]" style={{ color: BN.sub }}>
-                      Règles : {testResult.analysis?.ruleSummary || 'Logique validée'}
-                    </div>
-                  </div>
-                )}
+            {/* Zone Prompt en Langage Naturel & Testeur (toujours accessible) */}
+            <div className="space-y-2 pt-2 border-t" style={{ borderColor: `${BN.border}88` }}>
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-medium" style={{ color: BN.sub }}>
+                  Logique de trading (indicateurs, conditions d&apos;achat et de vente) :
+                </label>
+                <button
+                  type="button"
+                  onClick={onTestPrompt}
+                  disabled={testLoading}
+                  className="px-2.5 py-1 rounded text-xs font-bold transition flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  style={{ background: `${BN.yellow}26`, color: BN.yellow, border: `1px solid ${BN.yellow}4D` }}
+                >
+                  {testLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />}
+                  Tester &amp; Compiler
+                </button>
               </div>
-            )}
+
+              <textarea
+                rows={3}
+                value={robotForm.strategyPrompt}
+                onChange={e => setRobotForm({ ...robotForm, strategyPrompt: e.target.value })}
+                placeholder="Ex: Acheter quand RSI(14) est inférieur à 30 et EMA(9) croise au-dessus de EMA(21). Vendre quand RSI dépasse 70. SL à 1.5x ATR et TP à 3.0x ATR."
+                className="w-full p-2.5 rounded-lg text-xs outline-none font-mono"
+                style={{ background: BN.surface, color: BN.text, border: `1px solid ${BN.border}` }}
+              />
+
+              {testResult && (
+                <div className="p-3 rounded-lg space-y-1.5 text-xs font-mono" style={{ background: '#0B0E11', border: `1px solid ${BN.border}` }}>
+                  <div className="flex items-center justify-between text-[11px] flex-wrap gap-2">
+                    <span className="font-bold" style={{ color: BN.green }}>
+                      ✓ {testResult.simulation?.status || 'Compilation réussie'}
+                    </span>
+                    <span style={{ color: BN.sub }}>
+                      Signal Test : <strong style={{ color: BN.yellow }}>
+                        {testResult.simulation?.evaluatedSignal
+                          ? `${String(testResult.simulation.evaluatedSignal.type || '').toUpperCase()} (${testResult.simulation.evaluatedSignal.reason || 'OK'})`
+                          : 'ATTENTE (aucun faux signal)'}
+                      </strong>
+                    </span>
+                  </div>
+                  <div className="text-[11px]" style={{ color: BN.sub }}>
+                    Indicateurs détectés : {(testResult.parsed?.indicators || []).map(i => i.name).join(', ') || 'EMA, RSI, ATR'}
+                  </div>
+                  <div className="text-[11px]" style={{ color: BN.sub }}>
+                    Paramètres compilés : SL {testResult.parsed?.slMultiplier || 1.5}x ATR · TP {testResult.parsed?.tpMultiplier || 3.0}x ATR · {testResult.simulation?.testedBars || 120} bougies testées
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Paires, Timeframe & Paramètres de Risque */}
