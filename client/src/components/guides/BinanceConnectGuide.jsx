@@ -31,7 +31,14 @@ function BybitLogo({ size = 20 }) {
  */
 export default function BinanceConnectGuide({ variant = 'full', defaultOpen = false, initialExchange = 'binance' }) {
   const [open, setOpen] = useState(defaultOpen)
-  const [exchange, setExchange] = useState(initialExchange) // 'binance' | 'bybit'
+  const [exchange, setExchange] = useState(initialExchange) // 'binance' | 'binance_testnet' | 'bybit' | 'bybit_testnet'
+
+  const guideTitle = {
+    binance: 'Binance (Réel / Live)',
+    binance_testnet: 'Binance Testnet (Spot & Futures)',
+    bybit: 'Bybit (Réel / Live)',
+    bybit_testnet: 'Bybit Testnet (Crypto & Forex)',
+  }[exchange] || 'Binance'
 
   if (variant === 'compact') {
     return (
@@ -39,14 +46,14 @@ export default function BinanceConnectGuide({ variant = 'full', defaultOpen = fa
         <button onClick={() => setOpen(o => !o)} className="w-full p-4 flex items-center justify-between gap-3 text-left">
           <span className="flex items-center gap-3">
             <span className="shrink-0 rounded-xl p-2" style={{ background: `${BN.yellow}1A` }}>
-              {exchange === 'binance' ? <BinanceLogo size={22} /> : <BybitLogo size={22} />}
+              {exchange.startsWith('bybit') ? <BybitLogo size={22} /> : <BinanceLogo size={22} />}
             </span>
             <span>
               <span className="block text-sm font-semibold" style={{ color: BN.text }}>
-                Guide étape par étape : Comment lier ton compte {exchange === 'binance' ? 'Binance' : 'Bybit'} ?
+                Guide étape par étape : Comment lier ton compte {guideTitle} ?
               </span>
               <span className="block text-xs" style={{ color: BN.sub }}>
-                Tutoriel illustré en 6 étapes — clés API sécurisées, sans permission de retrait.
+                Tutoriel illustré complet (Live + Testnet Spot, Futures &amp; Bybit Testnet) — sans permission de retrait.
               </span>
             </span>
           </span>
@@ -55,7 +62,10 @@ export default function BinanceConnectGuide({ variant = 'full', defaultOpen = fa
         {open && (
           <div className="px-4 pb-4 space-y-3">
             <ExchangeToggle exchange={exchange} setExchange={setExchange} />
-            {exchange === 'binance' ? <BinanceSteps /> : <BybitSteps />}
+            {exchange === 'binance' && <BinanceSteps />}
+            {exchange === 'binance_testnet' && <BinanceTestnetSteps />}
+            {exchange === 'bybit' && <BybitSteps />}
+            {exchange === 'bybit_testnet' && <BybitTestnetSteps />}
           </div>
         )}
       </BnCard>
@@ -67,14 +77,14 @@ export default function BinanceConnectGuide({ variant = 'full', defaultOpen = fa
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-start gap-4">
           <span className="shrink-0 rounded-2xl p-3" style={{ background: `${BN.yellow}1A` }}>
-            {exchange === 'binance' ? <BinanceLogo size={36} /> : <BybitLogo size={36} />}
+            {exchange.startsWith('bybit') ? <BybitLogo size={36} /> : <BinanceLogo size={36} />}
           </span>
           <div>
             <h2 className="text-xl font-bold" style={{ color: BN.text }}>
-              Lier votre compte {exchange === 'binance' ? 'Binance' : 'Bybit'} à RoyalBot
+              Lier votre compte {guideTitle} à RoyalBot
             </h2>
             <p className="text-sm mt-1 max-w-2xl" style={{ color: BN.sub }}>
-              Suivez ces étapes pour générer vos clés API et les relier à RoyalBot. Vos fonds restent en sécurité sur votre exchange — les robots peuvent uniquement <strong style={{ color: BN.text }}>lire</strong> et <strong style={{ color: BN.text }}>trader</strong>, jamais <strong style={{ color: BN.red }}>retirer</strong>.
+              Suivez ces étapes illustrées pour générer vos clés API (Live ou Testnet Spot/Futures) et les relier à RoyalBot. Vos fonds restent en sécurité — les robots peuvent uniquement <strong style={{ color: BN.text }}>lire</strong> et <strong style={{ color: BN.text }}>trader</strong>, jamais <strong style={{ color: BN.red }}>retirer</strong>.
             </p>
           </div>
         </div>
@@ -82,31 +92,52 @@ export default function BinanceConnectGuide({ variant = 'full', defaultOpen = fa
         <ExchangeToggle exchange={exchange} setExchange={setExchange} />
       </div>
 
-      {exchange === 'binance' ? <BinanceSteps /> : <BybitSteps />}
+      {exchange === 'binance' && <BinanceSteps />}
+      {exchange === 'binance_testnet' && <BinanceTestnetSteps />}
+      {exchange === 'bybit' && <BybitSteps />}
+      {exchange === 'bybit_testnet' && <BybitTestnetSteps />}
     </div>
   )
 }
 
 function ExchangeToggle({ exchange, setExchange }) {
   return (
-    <div className="inline-flex p-1 rounded-xl bg-slate-900 border border-slate-800 shrink-0">
+    <div className="inline-flex flex-wrap p-1 rounded-xl bg-slate-900 border border-slate-800 gap-1 shrink-0">
       <button
         type="button"
         onClick={() => setExchange('binance')}
-        className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
           exchange === 'binance' ? 'bg-yellow-500 text-black shadow' : 'text-slate-400 hover:text-white'
         }`}
       >
-        <BinanceLogo size={16} /> Binance (Crypto)
+        <BinanceLogo size={14} /> Binance Live
+      </button>
+      <button
+        type="button"
+        onClick={() => setExchange('binance_testnet')}
+        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+          exchange === 'binance_testnet' ? 'bg-emerald-500 text-black shadow' : 'text-slate-400 hover:text-white'
+        }`}
+      >
+        <FlaskConical className="h-3.5 w-3.5" /> Binance Testnet (Spot &amp; Futures)
       </button>
       <button
         type="button"
         onClick={() => setExchange('bybit')}
-        className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
           exchange === 'bybit' ? 'bg-[#F7A600] text-black shadow' : 'text-slate-400 hover:text-white'
         }`}
       >
-        <BybitLogo size={16} /> Bybit (Crypto + Forex)
+        <BybitLogo size={14} /> Bybit Live
+      </button>
+      <button
+        type="button"
+        onClick={() => setExchange('bybit_testnet')}
+        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+          exchange === 'bybit_testnet' ? 'bg-amber-400 text-black shadow' : 'text-slate-400 hover:text-white'
+        }`}
+      >
+        <FlaskConical className="h-3.5 w-3.5" /> Bybit Testnet
       </button>
     </div>
   )
@@ -150,6 +181,90 @@ function BinanceSteps() {
       <div className="p-3 rounded-lg text-xs flex items-start gap-2" style={{ background: `${BN.green}0D`, border: `1px solid ${BN.green}33`, color: BN.sub }}>
         <ShieldCheck className="h-4 w-4 shrink-0 mt-0.5" style={{ color: BN.green }} />
         <span>Tes clés sont chiffrées en <b style={{ color: BN.text }}>AES-256-GCM</b> et ne sont jamais affichées en clair. La permission de retrait étant absente, personne ne peut sortir tes fonds de Binance.</span>
+      </div>
+    </div>
+  )
+}
+
+// ─── ÉTAPES BINANCE TESTNET (SPOT & FUTURES) ──────────────────────
+function BinanceTestnetSteps() {
+  return (
+    <div className="space-y-4 mt-1">
+      <div className="p-3 rounded-xl text-xs flex items-start gap-2.5" style={{ background: `${BN.yellow}14`, border: `1px solid ${BN.yellow}44`, color: BN.text }}>
+        <FlaskConical className="h-4 w-4 shrink-0 mt-0.5" style={{ color: BN.yellow }} />
+        <div>
+          <strong style={{ color: BN.yellow }}>Important :</strong> Binance sépare le <strong>Spot Testnet</strong> (<code>testnet.binance.vision</code> — connexion obligatoire via un compte <strong>GitHub</strong> gratuit) et le <strong>Futures Testnet</strong> (<code>testnet.binancefuture.com</code> — connexion par simple email, sans GitHub).
+        </div>
+      </div>
+
+      <Step n={1} title="[Spot Testnet] Crée d'abord un compte GitHub gratuit (1 minute)"
+        desc={<>Le site officiel <b style={{ color: BN.yellow }}>testnet.binance.vision</b> n&apos;utilise pas le login Binance classique : il exige un compte <b style={{ color: BN.text }}>GitHub</b> pour générer des clés API Spot virtuelles. Crée un compte gratuit sur <b style={{ color: BN.text }}>github.com/signup</b> (email + mot de passe + code reçu par email).</>}
+        diagram={<DiagramGithubSignup />} />
+
+      <Step n={2} title="[Spot Testnet] Connecte-toi sur testnet.binance.vision & génère la clé"
+        desc={<>Ouvre <b style={{ color: BN.yellow }}>testnet.binance.vision</b>, clique sur <b style={{ color: BN.text }}>Log In with GitHub</b>, puis clique sur le bouton vert <b style={{ color: BN.green }}>Authorize binance-exchange</b>. Ensuite clique sur <b style={{ color: BN.text }}>Generate HMAC_SHA256 Key</b> et donne un nom (ex: « RoyalBot Spot »). Copie immédiatement la <b style={{ color: BN.yellow }}>API Key</b> et la <b style={{ color: BN.green }}>Secret Key</b>.</>}
+        diagram={<DiagramSpotTestnet />} />
+
+      <Step n={3} title="[Futures Testnet] Crée ta clé sur testnet.binancefuture.com (sans GitHub)"
+        desc={<>Pour trader les <b>Futures en démo</b>, ouvre <b style={{ color: BN.yellow }}>testnet.binancefuture.com</b> et clique sur <b style={{ color: BN.text }}>Log In / Register</b> (avec un simple email ou ton compte Binance). En bas de l&apos;écran de trading, clique sur l&apos;onglet <b style={{ color: BN.yellow }}>API Key</b> : ton <b>API Key</b>, ton <b>API Secret</b> et <b>3 000 USDT</b> virtuels sont affichés directement (bouton <i>Faucet</i> pour recharger).</>}
+        diagram={<DiagramFuturesTestnet />} />
+
+      <Step n={4} title="Colle tes clés Testnet dans RoyalBot & coche « Testnet »"
+        desc={<>Va dans <b style={{ color: BN.text }}>Dashboard → Binance &amp; Bybit → Connecter un Compte</b>, sélectionne <b>Binance</b>, <b style={{ color: BN.yellow }}>coche impérativement la case « Testnet »</b>, choisis le marché (<b>Spot</b> pour les clés <code>binance.vision</code> ou <b>Futures</b> pour <code>binancefuture.com</code>), colle tes clés et clique sur <b style={{ color: BN.green }}>Connecter &amp; tester</b>.</>}
+        diagram={<DiagramRoyalBotTestnet exchange="Binance" />} />
+
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <a href="https://github.com/signup" target="_blank" rel="noopener noreferrer">
+          <BnButton variant="outline" size="sm"><ExternalLink className="h-4 w-4" /> 1. Créer un compte GitHub gratuit</BnButton>
+        </a>
+        <a href="https://testnet.binance.vision/" target="_blank" rel="noopener noreferrer">
+          <BnButton variant="outline" size="sm"><ExternalLink className="h-4 w-4" /> 2. Binance Spot Testnet</BnButton>
+        </a>
+        <a href="https://testnet.binancefuture.com/" target="_blank" rel="noopener noreferrer">
+          <BnButton variant="outline" size="sm"><ExternalLink className="h-4 w-4" /> 3. Binance Futures Testnet</BnButton>
+        </a>
+        <Link to="/dashboard/binance"><BnButton variant="primary" size="sm"><KeyRound className="h-4 w-4" /> Connecter mes clés Testnet</BnButton></Link>
+      </div>
+    </div>
+  )
+}
+
+// ─── ÉTAPES BYBIT TESTNET ────────────────────────────────────────
+function BybitTestnetSteps() {
+  return (
+    <div className="space-y-4 mt-1">
+      <div className="p-3 rounded-xl text-xs flex items-start gap-2.5" style={{ background: '#F7A6001A', border: '1px solid #F7A60055', color: BN.text }}>
+        <FlaskConical className="h-4 w-4 shrink-0 mt-0.5 text-[#F7A600]" />
+        <div>
+          <strong className="text-[#F7A600]">Attention :</strong> Ton compte Bybit réel (<code>bybit.com</code>) ne fonctionne pas sur le Testnet. Tu dois créer un compte démo dédié sur <strong className="text-[#F7A600]">testnet.bybit.com</strong> (gratuit, avec email ou Google, sans KYC).
+        </div>
+      </div>
+
+      <Step n={1} title="Crée un compte gratuit sur testnet.bybit.com"
+        desc={<>Va sur <b className="text-[#F7A600]">testnet.bybit.com</b>, clique sur <b style={{ color: BN.text }}>Sign Up</b> (en haut à droite) et inscris-toi avec ton email ou Google. Aucune vérification d&apos;identité (KYC) n&apos;est demandée sur le Testnet.</>}
+        diagram={<DiagramBybitTestnetSignup />} />
+
+      <Step n={2} title="Réclame des USDT virtuels gratuits (Faucet Testnet)"
+        desc={<>Une fois connecté sur <code>testnet.bybit.com</code>, clique sur <b className="text-[#F7A600]">Assets (Actifs) → Deposit / Testnet Faucet</b> pour créditer gratuitement ton portefeuille Unified Trading en <b>USDT fictifs</b> (ex: 5 000 à 10 000 USDT de test).</>}
+        diagram={<DiagramBybitFaucet />} />
+
+      <Step n={3} title="Ouvre API Management → Create New Key"
+        desc={<>Clique sur l&apos;icône de ton <b className="text-[#F7A600]">Profil → API → Create New Key</b>. Choisis <b style={{ color: BN.text }}>System-generated API Keys</b> puis <b style={{ color: BN.text }}>API Transaction</b> (application tierce) et nomme la clé « RoyalBot Testnet ».</>}
+        diagram={<DiagramBybitCreateKey />} />
+
+      <Step n={4} title="Active les permissions Trading Unifié (Read-Write) & copie les clés"
+        desc={<>Sélectionne <b style={{ color: BN.green }}>Read-Write</b>, coche <b style={{ color: BN.green }}>Unified Trading (Orders, Positions, Spot &amp; Derivatives)</b>, laisse <b>Assets / Withdrawals</b> décoché, valide puis copie immédiatement <b className="text-[#F7A600]">API Key</b> et <b style={{ color: BN.green }}>API Secret</b>.</>}
+        diagram={<DiagramBybitPermissions />} />
+
+      <Step n={5} title="Colle dans RoyalBot avec l'option « Testnet » cochée"
+        desc={<>Dans <b style={{ color: BN.text }}>Dashboard → Binance &amp; Bybit → Connecter un Compte</b>, choisis l&apos;onglet <b className="text-[#F7A600]">Bybit</b>, <b className="text-[#F7A600]">coche « Testnet »</b>, colle les deux clés et clique sur <b style={{ color: BN.green }}>Connecter &amp; tester</b>.</>}
+        diagram={<DiagramRoyalBotTestnet exchange="Bybit" />} />
+
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <a href="https://testnet.bybit.com/app/user/api-management" target="_blank" rel="noopener noreferrer">
+          <BnButton variant="outline" size="sm"><ExternalLink className="h-4 w-4" /> Ouvrir API Bybit Testnet</BnButton>
+        </a>
+        <Link to="/dashboard/binance"><BnButton variant="primary" size="sm"><KeyRound className="h-4 w-4" /> Connecter mon Bybit Testnet</BnButton></Link>
       </div>
     </div>
   )
@@ -424,6 +539,107 @@ function DiagramTestnetBybit() {
         <div className="p-2 rounded bg-slate-900 border border-slate-700">
           <p className="text-[10px] font-bold text-white">testnet.bybit.com</p>
           <p className="text-[9px]" style={{ color: BN.sub }}>Simulation sans risque</p>
+        </div>
+      </div>
+    </Frame>
+  )
+}
+
+function DiagramGithubSignup() {
+  return (
+    <Frame title="github.com/signup · Étape préalable Spot Testnet">
+      <div className="space-y-2 text-[10px]">
+        <div className="rounded-md p-2 space-y-1.5" style={{ background: BN.bg, border: `1px solid ${BN.border}` }}>
+          <div className="flex items-center justify-between">
+            <span className="font-bold text-white">Créer un compte GitHub</span>
+            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 text-[9px]">Gratuit</span>
+          </div>
+          <div className="px-2 py-1 rounded bg-slate-900 text-slate-300 border border-slate-700">Email : mon.email@gmail.com</div>
+          <div className="px-2 py-1 rounded bg-slate-900 text-slate-300 border border-slate-700">Password : ••••••••••••</div>
+          <div className="text-center rounded py-1 font-bold bg-emerald-600 text-white">Continue → Confirmer code email</div>
+        </div>
+      </div>
+    </Frame>
+  )
+}
+
+function DiagramSpotTestnet() {
+  return (
+    <Frame title="testnet.binance.vision · Spot Testnet API">
+      <div className="space-y-2 text-[10px]">
+        <div className="flex items-center justify-between rounded px-2 py-1.5 bg-slate-900 border border-slate-700">
+          <span className="text-white font-semibold">1. Log In with GitHub</span>
+          <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white font-bold text-[9px]">Authorize binance-exchange</span>
+        </div>
+        <div className="flex items-center justify-between rounded px-2 py-1.5" style={{ background: BN.bg, border: `1px solid ${BN.yellow}66` }}>
+          <span style={{ color: BN.yellow }} className="font-bold">2. API Keys</span>
+          <span className="px-2 py-0.5 rounded font-bold" style={{ background: BN.yellow, color: BN.bg }}>Generate HMAC_SHA256 Key</span>
+        </div>
+        <KeyField label="Spot Testnet API Key" value="d9F3kLx8…SpotTestnet" color={BN.yellow} />
+        <KeyField label="Spot Testnet Secret Key (copier 1 fois)" value="xP92mQ7v…SpotSecret" color={BN.green} />
+      </div>
+    </Frame>
+  )
+}
+
+function DiagramFuturesTestnet() {
+  return (
+    <Frame title="testnet.binancefuture.com · Onglet API Key (bas d'écran)">
+      <div className="space-y-2 text-[10px]">
+        <div className="flex items-center justify-between text-[9px] px-2 py-1 rounded bg-slate-900 border border-slate-700">
+          <span style={{ color: BN.sub }}>Positions | Open Orders | <strong style={{ color: BN.yellow }} className="underline">API Key</strong></span>
+          <span className="text-emerald-400 font-bold">Solde : 3,000.00 USDT (Faucet)</span>
+        </div>
+        <KeyField label="Futures Testnet API Key" value="b8K4mNp2…FuturesTest" color={BN.yellow} />
+        <KeyField label="Futures Testnet API Secret" value="qR71wZ5k…FuturesSec" color={BN.green} />
+      </div>
+    </Frame>
+  )
+}
+
+function DiagramRoyalBotTestnet({ exchange }) {
+  return (
+    <Frame title={`RoyalBot · Connexion ${exchange} Testnet`} isBybit={exchange === 'Bybit'}>
+      <div className="space-y-2 text-[10px]">
+        <div className="flex items-center justify-between rounded px-2 py-1.5 bg-slate-900 border border-emerald-500/50">
+          <span className="font-bold text-emerald-400 flex items-center gap-1">
+            <FlaskConical className="h-3 w-3" /> Mode Testnet (Argent fictif)
+          </span>
+          <span className="px-1.5 py-0.5 rounded bg-emerald-500 text-black font-bold text-[9px]">COCHÉ ✓</span>
+        </div>
+        <KeyField label="API Key Testnet" value="Coller votre clé Testnet ici…" color={BN.yellow} />
+        <div className="text-center rounded-md py-1.5 font-bold" style={{ background: BN.green, color: BN.bg }}>
+          Connecter &amp; tester ({exchange} Testnet)
+        </div>
+      </div>
+    </Frame>
+  )
+}
+
+function DiagramBybitTestnetSignup() {
+  return (
+    <Frame title="testnet.bybit.com · Compte Démo séparé" isBybit>
+      <div className="space-y-2 text-[10px]">
+        <div className="rounded-md p-2 space-y-1" style={{ background: BN.bg, border: '1px solid #F7A60066' }}>
+          <div className="font-bold text-[#F7A600]">Créer un compte Testnet (sans KYC)</div>
+          <div className="px-2 py-1 rounded bg-slate-900 text-slate-300 border border-slate-700">Email ou Continuer avec Google</div>
+          <div className="text-center rounded py-1 font-bold" style={{ background: '#F7A600', color: '#000' }}>Sign Up on Testnet</div>
+        </div>
+      </div>
+    </Frame>
+  )
+}
+
+function DiagramBybitFaucet() {
+  return (
+    <Frame title="testnet.bybit.com · Assets → Testnet Faucet" isBybit>
+      <div className="space-y-2 text-[10px]">
+        <div className="flex items-center justify-between rounded px-2 py-1.5 bg-slate-900 border border-slate-700">
+          <span className="text-white">Unified Trading Account</span>
+          <span className="font-bold text-emerald-400">10,000.00 USDT</span>
+        </div>
+        <div className="text-center rounded py-1.5 font-bold" style={{ background: '#F7A600', color: '#000' }}>
+          + Réclamer USDT Testnet gratuits (Faucet)
         </div>
       </div>
     </Frame>
