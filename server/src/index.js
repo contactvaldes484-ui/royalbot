@@ -120,7 +120,7 @@ app.get('/api/health', (req, res) => res.json({ status: 'ok', dbConnected: mongo
 // Webhooks paiement — montés AVANT le parser JSON (vérif HMAC sur le corps brut)
 app.use('/api/webhooks', webhookRoutes);
 
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '20mb' }));
 app.use(mongoSanitize());
 app.use(hpp());
 app.use('/api', limiter);

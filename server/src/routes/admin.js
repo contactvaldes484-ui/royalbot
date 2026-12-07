@@ -622,16 +622,17 @@ router.post('/bots/catalog', async (req, res) => {
       robotFile, robotFileName, robotFileType, isUploaded, image
     } = req.body;
 
-    if (!name || !tier) return res.status(400).json({ error: 'name and tier are required' });
+    const finalName = String(name || (robotFileName ? robotFileName.replace(/\.[^/.]+$/, '') : '') || 'Robot Marketplace').trim();
+    const finalTier = String(tier || (Number(price || 0) === 0 ? 'free' : 'starter')).trim();
 
     // Auto-generate slug
-    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+    const slug = finalName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || `robot-${Date.now()}`;
     const existing = await Bot.findOne({ slug });
     const finalSlug = existing ? `${slug}-${Date.now()}` : slug;
 
     const count = await Bot.countDocuments();
     const bot = await Bot.create({
-      name, slug: finalSlug, tier, description,
+      name: finalName, slug: finalSlug, tier: finalTier, description: description || '',
       platforms: platforms || ['mt5'],
       supportedContracts: supportedContracts || [],
       supportedSymbols: supportedSymbols || [],

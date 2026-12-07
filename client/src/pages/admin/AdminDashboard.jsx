@@ -965,13 +965,16 @@ export function AdminBots() {
 
   const handleBotSubmit = async (e) => {
     e.preventDefault()
-    if (!botForm.name || !botForm.tier) return
     setBotSubmitting(true)
     try {
+      const derivedName = String(botForm.name || (botForm.robotFileName ? botForm.robotFileName.replace(/\.[^/.]+$/, '') : '') || 'Robot Marketplace').trim()
+      const derivedTier = String(botForm.tier || (Number(botForm.price || 0) === 0 ? 'free' : 'starter')).trim()
       const payload = {
         ...botForm,
-        supportedSymbols: botForm.supportedSymbols.split(',').map(s => s.trim()).filter(Boolean),
-        features: botForm.features.split('\n').map(s => s.trim()).filter(Boolean),
+        name: derivedName,
+        tier: derivedTier,
+        supportedSymbols: String(botForm.supportedSymbols || '').split(',').map(s => s.trim()).filter(Boolean),
+        features: String(botForm.features || '').split('\n').map(s => s.trim()).filter(Boolean),
         isUploaded: !!botForm.robotFile,
       }
       if (editingBot) {
@@ -981,7 +984,7 @@ export function AdminBots() {
       }
       setShowBotForm(false)
       resetBotForm()
-      setSuccessMsg(editingBot ? 'Robot mis Ã  jour !' : 'Robot crÃ©Ã© avec succÃ¨s !')
+      setSuccessMsg(editingBot ? 'Robot mis à jour !' : 'Robot publié dans la Marketplace avec succès !')
       loadBots()
       setTimeout(() => setSuccessMsg(''), 3000)
     } catch {} finally { setBotSubmitting(false) }
@@ -1045,19 +1048,20 @@ export function AdminBots() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
           <div className="bg-background border rounded-2xl w-full max-w-2xl shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between p-5 border-b sticky top-0 bg-background z-10">
-              <h2 className="font-bold text-lg">{editingBot ? 'Modifier le robot' : 'CrÃ©er un nouveau robot'}</h2>
+              <h2 className="font-bold text-lg">{editingBot ? 'Modifier le robot' : 'Publier un robot dans la Marketplace'}</h2>
               <Button variant="ghost" size="sm" onClick={() => { setShowBotForm(false); resetBotForm() }}><X className="h-4 w-4" /></Button>
             </div>
             <form onSubmit={handleBotSubmit} className="p-5 space-y-5">
+              <p className="text-xs text-muted-foreground">Tous les champs sont optionnels. Vous pouvez aussi joindre directement une archive <strong>.zip</strong> contenant le robot et ses documents.</p>
               {/* Name + Tier */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-sm font-medium mb-1.5 block">Nom du robot *</label>
-                  <Input value={botForm.name} onChange={e => setBotForm({...botForm, name: e.target.value})} placeholder="Ex: GoldenScalper" required />
+                  <label className="text-sm font-medium mb-1.5 block">Nom du robot (optionnel)</label>
+                  <Input value={botForm.name} onChange={e => setBotForm({...botForm, name: e.target.value})} placeholder="Ex: GoldenScalper" />
                 </div>
                 <div>
-                  <label className="text-sm font-medium mb-1.5 block">Plan / Tier *</label>
-                  <Input value={botForm.tier} onChange={e => setBotForm({...botForm, tier: e.target.value})} placeholder="Ex: starter, pro, elite, gold..." required />
+                  <label className="text-sm font-medium mb-1.5 block">Plan / Catégorie (optionnel)</label>
+                  <Input value={botForm.tier} onChange={e => setBotForm({...botForm, tier: e.target.value})} placeholder="Ex: free, starter, pro, elite..." />
                 </div>
               </div>
 
@@ -1069,9 +1073,9 @@ export function AdminBots() {
                   placeholder="Description courte du robot..." />
               </div>
 
-              {/* Platforms */}
+              {/* Plateformes */}
               <div>
-                <label className="text-sm font-medium mb-2 block">Plateformes supportÃ©es *</label>
+                <label className="text-sm font-medium mb-2 block">Plateformes supportées (optionnel)</label>
                 <div className="flex gap-2">
                   {['mt4', 'mt5'].map(p => (
                     <button key={p} type="button" onClick={() => togglePlatform(p)}
@@ -1283,44 +1287,42 @@ export function AdminBots() {
                 </div>
               )}
 
-              {/* Robot file upload (.ex4/.ex5) — marketplace */}
-              {(botForm.platforms.includes('mt4') || botForm.platforms.includes('mt5')) && (
-                <div>
-                  <label className="text-sm font-medium mb-2 block">Fichier robot (Expert Advisor .ex4 / .ex5)</label>
-                  <div className="p-4 border rounded-xl bg-amber-500/5 space-y-2">
-                    <input
-                      type="file"
-                      accept=".ex4,.ex5,.mq4,.mq5,.zip"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0]
-                        if (!file) return
-                        if (file.size > 8 * 1024 * 1024) { alert('Fichier trop volumineux (max 8 Mo).'); return }
-                        const reader = new FileReader()
-                        reader.onload = () => setBotForm(prev => ({
-                          ...prev,
-                          robotFile: reader.result,
-                          robotFileName: file.name,
-                          robotFileType: file.type || 'application/octet-stream',
-                          isUploaded: true,
-                        }))
-                        reader.readAsDataURL(file)
-                      }}
-                      className="text-xs"
-                    />
-                    {botForm.robotFileName ? (
-                      <div className="flex items-center gap-2 text-xs text-green-600">
-                        <Check className="h-3.5 w-3.5" /> Fichier chargé : <strong>{botForm.robotFileName}</strong>
-                        <button type="button" className="text-red-500 ml-2"
-                          onClick={() => setBotForm(prev => ({ ...prev, robotFile: '', robotFileName: '', robotFileType: '', isUploaded: false }))}>
-                          Retirer
-                        </button>
-                      </div>
-                    ) : (
-                      <p className="text-[10px] text-muted-foreground">L'acheteur pourra télécharger ce fichier après paiement confirmé. Formats : .ex4, .ex5, .mq4, .mq5, .zip (max 8 Mo).</p>
-                    )}
-                  </div>
+              {/* Archive ZIP ou Fichier robot — toujours disponible */}
+              <div>
+                <label className="text-sm font-medium mb-2 block">Fichier ou Archive ZIP du robot (optionnel · .zip, .ex4, .ex5, .xml…)</label>
+                <div className="p-4 border rounded-xl bg-amber-500/5 space-y-2">
+                  <input
+                    type="file"
+                    accept=".zip,.rar,.7z,.ex4,.ex5,.mq4,.mq5,.xml,.json,.txt,.pdf"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      if (!file) return
+                      if (file.size > 10 * 1024 * 1024) { alert('Fichier trop volumineux (max 10 Mo).'); return }
+                      const reader = new FileReader()
+                      reader.onload = () => setBotForm(prev => ({
+                        ...prev,
+                        robotFile: reader.result,
+                        robotFileName: file.name,
+                        robotFileType: file.type || (file.name.endsWith('.zip') ? 'application/zip' : 'application/octet-stream'),
+                        isUploaded: true,
+                      }))
+                      reader.readAsDataURL(file)
+                    }}
+                    className="text-xs"
+                  />
+                  {botForm.robotFileName ? (
+                    <div className="flex items-center gap-2 text-xs text-green-600">
+                      <Check className="h-3.5 w-3.5" /> Fichier / Archive chargé(e) : <strong>{botForm.robotFileName}</strong>
+                      <button type="button" className="text-red-500 ml-2"
+                        onClick={() => setBotForm(prev => ({ ...prev, robotFile: '', robotFileName: '', robotFileType: '', isUploaded: false }))}>
+                        Retirer
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="text-[10px] text-muted-foreground">Uploadez un fichier <strong>.zip</strong> regroupant le robot, le guide, les presets, ou un fichier direct (.ex4, .ex5, .mq4, .mq5, .xml — max 10 Mo).</p>
+                  )}
                 </div>
-              )}
+              </div>
 
               {/* Order types */}
               <div>
@@ -1352,37 +1354,6 @@ export function AdminBots() {
                   placeholder={"Trading automatique 24/7\nMartingale contrÃ´lÃ©e\nAlerts Telegram"} />
               </div>
 
-              {/* Robot file upload */}
-              <div>
-                <label className="text-sm font-medium mb-2 block">Fichier Robot (optionnel)</label>
-                <div className="p-4 border rounded-xl bg-muted/20 space-y-3">
-                  <p className="text-xs text-muted-foreground">
-                    Uploadez un fichier robot externe (EA MT4/MT5 ou autre). Ce fichier sera disponible pour les utilisateurs du plan.
-                  </p>
-                  <div className="flex items-center gap-3">
-                    <label className="cursor-pointer inline-flex items-center gap-2 px-4 py-2 rounded-lg border bg-background hover:bg-muted/50 text-sm font-medium transition-all">
-                      <Upload className="h-4 w-4" />
-                      {botForm.robotFileName ? 'Changer le fichier' : 'Charger un fichier robot'}
-                      <input type="file" accept=".xml,.ex4,.ex5,.mq4,.mq5,.txt,.json" onChange={(e) => {
-                        const file = e.target.files?.[0]
-                        if (!file) return
-                        if (file.size > 5 * 1024 * 1024) { alert('Le fichier ne doit pas dÃ©passer 5 Mo.'); return }
-                        const reader = new FileReader()
-                        reader.onload = () => setBotForm({...botForm, robotFile: reader.result, robotFileName: file.name, robotFileType: file.type || 'application/octet-stream', isUploaded: true})
-                        reader.readAsDataURL(file)
-                      }} className="hidden" />
-                    </label>
-                    {botForm.robotFileName && (
-                      <div className="flex items-center gap-2 text-sm">
-                        <Badge variant="outline" className="text-xs">{botForm.robotFileName}</Badge>
-                        <button type="button" onClick={() => setBotForm({...botForm, robotFile: '', robotFileName: '', robotFileType: '', isUploaded: false})}
-                          className="text-xs text-red-500 hover:underline">Supprimer</button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
               {/* Display row */}
               <div className="grid grid-cols-3 gap-3">
                 <div>
@@ -1405,9 +1376,9 @@ export function AdminBots() {
               </div>
 
               <div className="flex gap-2 pt-3">
-                <Button type="submit" variant="gradient" className="flex-1" disabled={botSubmitting || !botForm.name || !botForm.tier}>
+                <Button type="submit" variant="gradient" className="flex-1" disabled={botSubmitting}>
                   {botSubmitting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Check className="h-4 w-4 mr-2" />}
-                  {editingBot ? 'Mettre Ã  jour' : 'CrÃ©er le robot'}
+                  {editingBot ? 'Mettre à jour' : 'Publier le robot'}
                 </Button>
                 <Button type="button" variant="outline" onClick={() => { setShowBotForm(false); resetBotForm() }}>Annuler</Button>
               </div>
@@ -1511,7 +1482,7 @@ export function AdminBots() {
         </div>
         <div className="flex gap-2">
           <Button variant="gradient" onClick={() => { resetBotForm(); setShowBotForm(true) }} className="gap-2">
-            <Plus className="h-4 w-4" /> Nouveau robot
+            <Plus className="h-4 w-4" /> Publier un robot
           </Button>
           <Button variant="outline" onClick={() => setActivateModal(true)} className="gap-2">
             <Zap className="h-4 w-4" /> Activer pour un client
