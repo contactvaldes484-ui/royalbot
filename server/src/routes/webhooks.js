@@ -138,10 +138,10 @@ router.post('/ikeepay', express.raw({ type: '*/*' }), async (req, res) => {
       return res.status(200).json({ received: true });
     }
 
-    // 1. Traitement Payin Abonnement (SUB_...)
-    if (txType === 'payin' || extRef.toUpperCase().startsWith('SUB_')) {
+    // 1. Traitement Payin Abonnement (SUB_... ou FOREX_SUB_...)
+    if (txType === 'payin' || extRef.toUpperCase().startsWith('SUB_') || extRef.toUpperCase().startsWith('FOREX_SUB_')) {
       const parts = extRef.split('_');
-      const subId = parts[1] || extRef;
+      const subId = extRef.toUpperCase().startsWith('FOREX_SUB_') ? (parts[2] || extRef) : (parts[1] || extRef);
       const sub = await Subscription.findOne({
         $or: [
           ...(subId.match(/^[0-9a-fA-F]{24}$/) ? [{ _id: subId }] : []),

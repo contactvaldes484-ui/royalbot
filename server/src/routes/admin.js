@@ -758,6 +758,7 @@ router.put('/settings', async (req, res) => {
       'binancePayId', 'binancePayMerchantId', 'binancePayApiKey', 'binancePaySecretKey', 'binancePayEmail',
       'sebpayBaseUrl', 'sebpayPublicKey', 'sebpaySecretKey',
       'ikeepayEnabled', 'ikeepayPublicKey', 'ikeepaySecretKey', 'ikeepayCurrency',
+      'metaApiToken', 'forexRobotsMonthlyPriceXaf', 'forexRobotsSubscriptionEnabled', 'forexRobotsFree',
       'adminWithdrawalFeePercent', 'annualDiscountPercent',
       'binanceRobotsPublicEnabled', 'bybitRobotsPublicEnabled', 'aiScannerUrl',
       'metaTitle', 'metaDescription',
@@ -988,11 +989,15 @@ async function computeAdminWalletData() {
   const totalMarketplaceOrdersCount = (confirmedOrders || []).length;
 
   const planNameMap = new Map(allPlans.map(p => [p.slug, p.name]));
+  planNameMap.set('forex_robots_monthly', 'Abonnement Mensuel Robots Forex M5 (MT4/MT5)');
   const paidSubscriptions = paidSubsRaw.map(s => ({
     ...s,
     planName: planNameMap.get(s.plan) || s.plan,
   }));
 
+  const totalForexSubscriptionsRevenue = +(paidSubsRaw
+    .filter(s => s.paymentStatus === 'confirmed' && s.plan === 'forex_robots_monthly')
+    .reduce((acc, s) => acc + Number(s.amount || 0), 0)).toFixed(2);
   const totalSubscriptionRevenue = +(revAgg?.[0]?.total || 0).toFixed(2);
   const totalSubscriptionsCount = revAgg?.[0]?.count || 0;
   const totalWithdrawn = +(withdrawnAgg?.[0]?.total || 0).toFixed(2);
@@ -1001,6 +1006,7 @@ async function computeAdminWalletData() {
   return {
     availableBalance,
     totalSubscriptionRevenue,
+    totalForexSubscriptionsRevenue,
     totalSubscriptionsCount,
     totalMarketplaceRevenue,
     totalMarketplaceOrdersCount,

@@ -81,9 +81,20 @@ async function confirmPendingSubscription(subscriptionId, { txHash, adminNote, c
   if (confirmedBy) sub.grantedBy = confirmedBy;
   await sub.save();
 
-  // Activate on user (deactivate other active subs first)
+  // Activate on user (do NOT overwrite main subscription if this is a Forex Robots subscription)
+  if (sub.plan === 'forex_robots_monthly') {
+    await User.findByIdAndUpdate(sub.user, {
+      'forexSubscription.isActive': true,
+      'forexSubscription.startDate': sub.startDate,
+      'forexSubscription.endDate': sub.endDate,
+      'forexSubscription.paymentMethod': sub.paymentMethod,
+      'forexSubscription.grantedByAdmin': Boolean(sub.grantedByAdmin),
+    });
+    return sub;
+  }
+
   await Subscription.updateMany(
-    { user: sub.user, isActive: true, _id: { $ne: sub._id } },
+    { user: sub.user, isActive: true, plan: { $ne: 'forex_robots_monthly' }, _id: { $ne: sub._id } },
     { isActive: false, cancelledAt: new Date(), cancelReason: 'Replaced by confirmed payment' }
   );
 

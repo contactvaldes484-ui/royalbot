@@ -91,6 +91,15 @@ const userSchema = new mongoose.Schema({
   // Purchased robots (marketplace)
   purchasedBots: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Bot' }],
 
+  // Forex M5 Robots Monthly Subscription (MT4 / MT5 via MetaApi)
+  forexSubscription: {
+    isActive: { type: Boolean, default: false },
+    startDate: { type: Date },
+    endDate: { type: Date },
+    paymentMethod: { type: String, default: '' },
+    grantedByAdmin: { type: Boolean, default: false },
+  },
+
   // Security: IP binding (1 IP = 1 email)
   registrationIp: { type: String, default: '' },
   lastLoginIp: { type: String, default: '' },

@@ -90,6 +90,14 @@ const platformSettingsSchema = new mongoose.Schema({
   ikeepaySecretKey: { type: String, default: '' },       // sk_live_...
   ikeepayCurrency: { type: String, default: 'XAF' },     // XAF, XOF, USD...
 
+  // MetaApi Cloud Bridge (MT4 / MT5)
+  metaApiToken: { type: String, default: '' },
+
+  // Robots Forex M5 (Abonnement mensuel & mode gratuit)
+  forexRobotsMonthlyPriceXaf: { type: Number, default: 15000 },
+  forexRobotsSubscriptionEnabled: { type: Boolean, default: true },
+  forexRobotsFree: { type: Boolean, default: false },
+
   // Admin Wallet & Retraits
   adminWithdrawalFeePercent: { type: Number, default: 6 }, // Réduction/Frais sur les retraits admin (6% par défaut, modifiable)
   annualDiscountPercent: { type: Number, default: 10 }, // Réduction (%) sur les plans annuels (0 = annulée)

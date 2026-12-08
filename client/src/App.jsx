@@ -54,6 +54,7 @@ const DashboardDeriv = lazy(() => import('./pages/dashboard/DashboardDeriv'))
 const AdminForexAI = lazy(() => import('./pages/admin/AdminForexAI'))
 const AdminBinance = lazy(() => import('./pages/admin/AdminBinance'))
 const AdminDeriv = lazy(() => import('./pages/admin/AdminDeriv'))
+const AdminForexRobots = lazy(() => import('./pages/admin/AdminForexRobots'))
 
 // Admin sub-pages loaded from same chunk
 const adminPage = (name) => lazy(() =>
@@ -221,6 +222,7 @@ export default function App() {
           <Route path="binance" element={<AdminBinance />} />
           <Route path="deriv" element={<AdminDeriv />} />
           <Route path="bot-builder" element={<AdminDeriv />} />
+          <Route path="forex-robots" element={<AdminForexRobots />} />
         </Route>
 
         {/* 404 */}

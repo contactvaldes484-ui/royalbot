@@ -7,6 +7,7 @@ import { Input } from '../../components/ui/input'
 import useStore from '../../store/useStore'
 import { derivAPI, binanceAPI, bybitAPI, settingsAPI } from '../../lib/api'
 import { startDerivOAuth } from '../../lib/derivOAuth'
+import ForexMt4Mt5Section from '../../components/ForexMt4Mt5Section'
 import {
   Bot, Play, Square, Pause, ShieldCheck, AlertTriangle, RefreshCw,
   Zap, Bitcoin, Layers, ArrowRight, ExternalLink, CheckCircle2,
@@ -496,7 +497,21 @@ export default function DashboardBots() {
       </div>
 
       {/* ── CATEGORY TABS ── */}
-      <div className="flex items-center gap-2 border-b pb-2">
+      <div className="flex items-center gap-2 border-b pb-2 flex-wrap">
+        <button
+          onClick={() => setActiveTab('forex')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+            activeTab === 'forex'
+              ? 'bg-cyan-600 text-white shadow-md'
+              : 'bg-card hover:bg-accent text-muted-foreground'
+          }`}
+        >
+          <TrendingUp className="h-4 w-4" />
+          <span>Robots Forex MT4/MT5 (5 min)</span>
+          <span className="text-[9px] px-1.5 py-0.2 rounded font-bold bg-emerald-500/20 text-emerald-300">
+            ≥80% WR
+          </span>
+        </button>
         <button
           onClick={() => setActiveTab('deriv')}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
@@ -590,7 +605,13 @@ export default function DashboardBots() {
         </div>
       )}
 
+      {/* ── SECTION ROBOTS FOREX MT4 / MT5 M5 (METAAPI) ── */}
+      {activeTab === 'forex' && (
+        <ForexMt4Mt5Section />
+      )}
+
       {/* ── ROBOTS GRID ── */}
+      {activeTab !== 'forex' && (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {(activeTab === 'deriv' ? derivBots : activeTab === 'binance' ? binanceBots : bybitBots).map(bot => {
           const isConnected =
@@ -680,6 +701,7 @@ export default function DashboardBots() {
           )
         })}
       </div>
+      )}
 
       {/* ── MODAL DE LANCEMENT SÉCURISÉ ── */}
       {selectedBotForStart && (

@@ -41,6 +41,8 @@ const vendorRoutes = require('./routes/vendor');
 const reviewsRoutes = require('./routes/reviews');
 const copyTradingEngine = require('./services/copyTradingEngine');
 const forexRoutes = require('./routes/forex');
+const forexRobotsRoutes = require('./routes/forexRobots');
+const forexRobotEngine = require('./services/ForexRobotEngine');
 const forexScanner = require('./services/forexScanner');
 const binanceRoutes = require('./routes/binance');
 const bybitRoutes = require('./routes/bybit');
@@ -152,6 +154,7 @@ app.use('/api/copy-trading', copyTradingRoutes);
 app.use('/api/vendor', vendorRoutes);
 app.use('/api/reviews', reviewsRoutes);
 app.use('/api/forex', forexRoutes);
+app.use('/api/forex-robots', forexRobotsRoutes);
 app.use('/api/binance', binanceRoutes);
 app.use('/api/bybit', bybitRoutes);
 app.use('/api/deriv', derivRoutes);
@@ -163,8 +166,13 @@ const PlatformSettings = require('./models/PlatformSettings');
 const fallbackStore = require('./services/RuntimeFallbackStore');
 app.get('/api/settings', async (req, res) => {
   try {
-    const settings = await fallbackStore.getSettings();
-    res.json({ settings });
+    const raw = await fallbackStore.getSettings();
+    const obj = typeof raw?.toObject === 'function' ? raw.toObject() : { ...(raw || {}) };
+    const metaApiConfigured = Boolean(obj.metaApiToken || process.env.METAAPI_TOKEN);
+    delete obj.metaApiToken;
+    delete obj.ikeepaySecretKey;
+    obj.metaApiConfigured = metaApiConfigured;
+    res.json({ settings: obj });
   } catch (err) {
     res.json({ settings: fallbackStore.settings });
   }
@@ -597,6 +605,7 @@ mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 6000 })
     } catch (_) {}
 
     copyTradingEngine.start();
+    forexRobotEngine.start();
     forexScanner.start().catch(err => console.error('Forex scanner start failed:', err.message));
   })
   .catch((err) => {

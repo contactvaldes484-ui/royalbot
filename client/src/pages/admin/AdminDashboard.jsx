@@ -44,6 +44,7 @@ export function AdminLayout() {
     { icon: Zap,              label: 'Robots Deriv SmartTrader', href: '/admin/deriv', badge: 'Dédié' },
     { icon: Sparkles,         label: 'Bot Builder (Deriv Studio)', href: '/admin/deriv?tab=builder', badge: 'Studio' },
     { icon: Bitcoin,          label: 'Robots Binance & Bybit', href: '/admin/binance', badge: 'Gérer' },
+    { icon: TrendingUp,       label: 'Gestion des Robots Forex', href: '/admin/forex-robots', badge: 'MT4/MT5' },
     { icon: Bot,             label: 'Marketplace & Robots', href: '/admin/bots', badge: null },
     { icon: Gift,            label: 'Plans & Tarifs',  href: '/admin/plans', badge: null },
     { icon: CreditCard,      label: 'Abonnements',     href: '/admin/subscriptions', badge: null },
@@ -2884,6 +2885,7 @@ export function AdminSettings() {
     sebpaySecretKey: '',
     derivAppId: '34HkkJSIK047dAEWEgXML',
     derivWsUrl: 'wss://ws.derivws.com/websockets/v3',
+    metaApiToken: '',
     derivTrialDays: 7,
     derivReferralLink: '',
     binanceReferralLink: '',
@@ -2950,6 +2952,7 @@ export function AdminSettings() {
             sebpaySecretKey: s.sebpaySecretKey || '',
             derivAppId: s.derivAppId || '34HkkJSIK047dAEWEgXML',
             derivWsUrl: s.derivWsUrl || 'wss://ws.derivws.com/websockets/v3',
+            metaApiToken: s.metaApiToken || '',
             derivTrialDays: s.derivTrialDays !== undefined ? s.derivTrialDays : 7,
             derivReferralLink: s.derivReferralLink || '',
             binanceReferralLink: s.binanceReferralLink || '',
@@ -3824,6 +3827,40 @@ export function AdminSettings() {
                   <p className="text-[10px] text-muted-foreground mt-1">
                     Adresse WebSocket pour les cotations et l'exécution des bots Deriv.
                   </p>
+                </div>
+
+                {/* Cloud Bridge MetaApi (MT4 / MT5 Forex M5) */}
+                <div className="p-4 rounded-xl bg-slate-950/70 border border-emerald-500/30 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-sm font-bold text-emerald-300 flex items-center gap-2">
+                      <TrendingUp className="h-4 w-4 text-emerald-400" /> Cloud Bridge MetaApi (MT4 / MT5 Forex M5)
+                    </h4>
+                    <span className="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded font-mono font-bold">
+                      metaapi.cloud
+                    </span>
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium mb-1.5 block">Clé API MetaApi (Auth Token)</label>
+                    <Input
+                      type={showSecrets.metaApiToken ? 'text' : 'password'}
+                      value={form.metaApiToken || ''}
+                      onChange={e => update('metaApiToken', e.target.value)}
+                      placeholder="Collez votre token API MetaApi ici..."
+                      className="font-mono text-xs"
+                    />
+                    <div className="flex items-center justify-between mt-1">
+                      <p className="text-[10px] text-muted-foreground">
+                        Connecte automatiquement les comptes MT4/MT5 des utilisateurs sur MetaApi et exécute les positions avec SL/TP sans logiciel ni PC allumé.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => toggleSecret('metaApiToken')}
+                        className="text-[10px] text-cyan-400 hover:underline shrink-0 ml-2"
+                      >
+                        {showSecrets.metaApiToken ? 'Masquer' : 'Afficher'}
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Contrôle d'accès des Robots Binance & Bybit (Mode Testeur Admin) */}

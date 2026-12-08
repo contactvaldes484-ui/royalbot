@@ -457,4 +457,28 @@ export const settingsAPI = {
   adminUpdate: (data) => api.put('/admin/settings', data),
 }
 
+// Forex M5 Robots + MetaApi MT4/MT5 Cloud Bridge
+export const forexRobotsAPI = {
+  getRobots: () => api.get('/forex-robots/robots'),
+  subscribe: (data) => api.post('/forex-robots/subscribe', data),
+  checkSubStatus: (id) => api.get(`/forex-robots/subscribe/status/${id}`),
+  getAccounts: () => api.get('/forex-robots/accounts'),
+  connectAccount: (data) => api.post('/forex-robots/accounts/connect', data),
+  syncAccount: (id) => api.post(`/forex-robots/accounts/${id}/sync`),
+  deleteAccount: (id) => api.delete(`/forex-robots/accounts/${id}`),
+  getSessions: () => api.get('/forex-robots/sessions'),
+  startSession: (data) => api.post('/forex-robots/sessions/start', data),
+  stopSession: (id) => api.post(`/forex-robots/sessions/${id}/stop`),
+  closePosition: (sessionId, ticket) => api.post(`/forex-robots/sessions/${sessionId}/close-position/${ticket}`),
+  // Admin
+  adminGetOverview: () => api.get('/forex-robots/admin/overview'),
+  adminUpdateSettings: (data) => api.put('/forex-robots/admin/settings', data),
+  adminCreateRobot: (data) => api.post('/forex-robots/admin/robots', data),
+  adminUpdateRobot: (id, data) => api.put(`/forex-robots/admin/robots/${id}`, data),
+  adminDeleteRobot: (id) => api.delete(`/forex-robots/admin/robots/${id}`),
+  adminBacktestRobot: (id, pairs) => api.post(`/forex-robots/admin/robots/${id}/backtest`, { pairs }),
+  adminActivateUserSub: (userId, data) => api.post(`/forex-robots/admin/users/${userId}/activate-subscription`, data),
+  adminConfirmSub: (subId, data) => api.post(`/forex-robots/admin/subscriptions/${subId}/confirm`, data),
+}
+
 export default api
