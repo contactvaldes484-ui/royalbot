@@ -623,22 +623,44 @@ class DerivRobotEngine {
     if (isBestOver02Bot && !overrides.symbol && (!bot?.symbols || bot.symbols[0] === 'R_100')) {
       symbol = '1HZ100V';
     }
+
+    // Arrêter proprement les anciennes sessions actives de ce compte pour éviter qu'un ancien bot $1.00 sans VH tourne en parallèle
+    try {
+      const prevSessions = await fallbackStore.getActiveDerivSessions({ derivAccount: accountId });
+      for (const ps of (prevSessions || [])) {
+        if (String(ps.user) === String(userId)) {
+          await this.stopSession(ps._id, userId).catch(() => {});
+        }
+      }
+    } catch (_) {}
+
+    const rawOverrideStake = overrides.initialStake !== undefined && overrides.initialStake !== null ? Number(overrides.initialStake) : null;
+    const rawDefaultStake = defaultSettings.initialStake !== undefined && defaultSettings.initialStake !== null ? Number(defaultSettings.initialStake) : null;
     const initialStakeVal = isDoubleOverFlatBot
       ? 0.35
       : (isV2OverUnderFlatBot
-        ? Number(overrides.initialStake || 0.35)
+        ? Number(rawOverrideStake || 0.35)
         : (isIntuitionEvenBot
-          ? Number(overrides.initialStake || defaultSettings.initialStake || 0.35)
+          ? Number(
+              (Array.isArray(bot?.parsedLogic?.stakeList) && bot.parsedLogic.stakeList[0])
+              || (rawOverrideStake && rawOverrideStake !== 1 ? rawOverrideStake : null)
+              || (rawDefaultStake && rawDefaultStake !== 1 ? rawDefaultStake : null)
+              || 0.35
+            )
           : (isBestOver02Bot
-            ? Number(overrides.initialStake || defaultSettings.initialStake || 0.50)
-            : Number(overrides.initialStake || defaultSettings.initialStake || (isRunsContract ? 0.35 : 1)))));
+            ? Number(
+                (rawOverrideStake && rawOverrideStake !== 1 ? rawOverrideStake : null)
+                || (rawDefaultStake && rawDefaultStake !== 1 ? rawDefaultStake : null)
+                || 0.50
+              )
+            : Number(rawOverrideStake || rawDefaultStake || (isRunsContract ? 0.35 : 1)))));
     const currentBalance = Number(acc.balance !== undefined ? acc.balance : 0);
     if (currentBalance < initialStakeVal) {
       throw new Error(`Solde insuffisant sur ce compte (${acc.loginId} : $${currentBalance.toFixed(2)} USD). Veuillez basculer sur un compte Démo ou approvisionner votre compte.`);
     }
 
     const isHigherSetupsBot = /Higher\s*setups\s*only/i.test(String(bot?.name || ''));
-    const parsedStakeList = Array.isArray(bot?.parsedLogic?.stakeList) && bot.parsedLogic.stakeList.length > 0
+    const parsedStakeList = Array.isArray(bot?.parsedLogic?.stakeList) && bot.parsedLogic.stakeList.length > 1
       ? bot.parsedLogic.stakeList
       : (isIntuitionEvenBot
         ? [initialStakeVal, +(initialStakeVal * 1.1715).toFixed(2), +(initialStakeVal * 2.428).toFixed(2), +(initialStakeVal * 5.0).toFixed(2), +(initialStakeVal * 10.3).toFixed(2), +(initialStakeVal * 21.14).toFixed(2)]
@@ -646,7 +668,7 @@ class DerivRobotEngine {
     const virtualHook = isCustomFlatOver1Bot
       ? { enabled: true, trigger: 1, startWhen: 'loss', stake: initialStakeVal }
       : isIntuitionEvenBot
-        ? { enabled: true, trigger: Number(overrides.virtualHook?.trigger || defaultSettings.virtualHook?.trigger || 5), startWhen: 'loss', stake: initialStakeVal }
+        ? { enabled: true, trigger: Number(bot?.parsedLogic?.virtualHook?.trigger || (overrides.virtualHook?.enabled && overrides.virtualHook?.trigger) || 5), startWhen: 'loss', stake: initialStakeVal }
         : isBestOver02Bot
           ? { enabled: true, trigger: 2, startWhen: 'loss', stake: initialStakeVal }
           : (overrides.virtualHook || (isHigherSetupsBot ? { enabled: true, trigger: 1, startWhen: 'loss', stake: 0.5 } : (defaultSettings.virtualHook || { enabled: false, trigger: 3, startWhen: 'loss', stake: 0.5 })));
@@ -731,8 +753,33 @@ class DerivRobotEngine {
     const sid = session._id.toString();
     this._clear(sid);
     this.stopRequestedAt.delete(sid);
+    const botNameStr = String(session.botName || '');
+    const isIntuitionEven = /intuition.*even/i.test(botNameStr);
+    const isBestOver02 = /best\s*over\s*0[.,]2/i.test(botNameStr);
+
+    // Mise à niveau automatique des sessions existantes reprises au redémarrage serveur
+    if (isIntuitionEven) {
+      if (!session.settings) session.settings = {};
+      if (!session.settings.virtualHook?.enabled) {
+        session.settings.virtualHook = { enabled: true, trigger: 5, startWhen: 'loss', stake: 0.35 };
+      }
+      if (!Array.isArray(session.settings.stakeList) || session.settings.stakeList.length === 0) {
+        session.settings.stakeList = [0.35, 0.41, 0.85, 1.75, 3.60, 7.40, 15.20];
+        session.settings.initialStake = 0.35;
+        if (session.stats) session.stats.currentStake = 0.35;
+      }
+      session.contractType = 'DIGITEVEN';
+      if (session.save) await session.save().catch(() => {});
+    } else if (isBestOver02) {
+      if (!session.settings) session.settings = {};
+      if (!session.settings.virtualHook?.enabled) {
+        session.settings.virtualHook = { enabled: true, trigger: 2, startWhen: 'loss', stake: 0.50 };
+      }
+      session.contractType = 'DIGITOVER';
+      if (session.save) await session.save().catch(() => {});
+    }
+
     const hasVh = Boolean(session.settings?.virtualHook?.enabled);
-    const isBestOver02 = /best\s*over\s*0[.,]2/i.test(String(session.botName || ''));
     this.virtualStates.set(sid, {
       inVirtualMode: hasVh,
       virtualLosses: 0,
@@ -741,7 +788,7 @@ class DerivRobotEngine {
       lastTickTime: null,
       useOver2Next: isBestOver02,
     });
-    const pollInterval = 3500; // Chaque 3.5 secondes pour une réactivité live maximale
+    const pollInterval = hasVh ? 2200 : 3500; // Réactivité maximale sur chaque tick
     const handle = setInterval(() => this._tick(sid), pollInterval);
     this.active.set(sid, { handle, accountId: session.derivAccount.toString() });
   }
@@ -885,8 +932,9 @@ class DerivRobotEngine {
 
       if (hasVh && vState?.inVirtualMode) {
         const vhTrigger = Number(vhConfig.trigger || 3);
-        const latestTickTime = history?.times?.[history.times.length - 1];
         const entryTickPrice = history?.prices?.[history.prices.length - 1] ?? null;
+        const latestTickTime = history?.times?.[history.times.length - 1]
+          || (entryTickPrice !== null ? `${entryTickPrice}_${history?.prices?.length || 0}` : null);
 
         // Éviter les doublons sur exactement le même tick
         if (latestTickTime && vState.lastTickTime === latestTickTime) {

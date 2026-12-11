@@ -667,9 +667,57 @@ router.get('/contracts/:contractId/status', authenticate, async (req, res) => {
 });
 
 // ─── 3. Robots Automatiques Deriv ───────────────────────────────────────────
+function normalizeBotForClient(bot) {
+  const b = typeof bot?.toObject === 'function' ? bot.toObject() : { ...(bot || {}) };
+  const name = String(b.name || '');
+  const ds = { ...(b.defaultSettings || {}) };
+  const pl = { ...(b.parsedLogic || {}) };
+
+  if (/intuition.*even/i.test(name)) {
+    b.contractType = 'DIGITEVEN';
+    if (!Array.isArray(b.symbols) || b.symbols.length === 0 || b.symbols[0] === 'R_100') {
+      b.symbols = ['R_10'];
+    }
+    const baseStake = (Array.isArray(pl.stakeList) && pl.stakeList[0]) || (ds.initialStake && ds.initialStake !== 1 ? ds.initialStake : 0.35);
+    ds.initialStake = Number(baseStake || 0.35);
+    ds.duration = 1;
+    ds.durationUnit = 't';
+    ds.martingaleEnabled = true;
+    ds.virtualHook = {
+      enabled: true,
+      trigger: Number(ds.virtualHook?.trigger || pl.virtualHook?.trigger || 5),
+      startWhen: 'loss',
+      stake: ds.initialStake,
+    };
+    if (!Array.isArray(pl.stakeList) || pl.stakeList.length === 0) {
+      pl.stakeList = [0.35, 0.41, 0.85, 1.75, 3.60, 7.40, 15.20];
+    }
+    b.defaultSettings = ds;
+    b.parsedLogic = pl;
+  } else if (/best\s*over\s*0[.,]2/i.test(name)) {
+    b.contractType = 'DIGITOVER';
+    if (!Array.isArray(b.symbols) || b.symbols.length === 0 || b.symbols[0] === 'R_100') {
+      b.symbols = ['1HZ100V'];
+    }
+    ds.initialStake = ds.initialStake && ds.initialStake !== 1 ? Number(ds.initialStake) : 0.50;
+    ds.barrier = '0';
+    ds.duration = 1;
+    ds.durationUnit = 't';
+    ds.martingaleEnabled = true;
+    ds.martingaleMultiplier = 5;
+    ds.virtualHook = { enabled: true, trigger: 2, startWhen: 'loss', stake: ds.initialStake };
+    pl.barrier = '0';
+    pl.recoveryBarrier = '2';
+    b.defaultSettings = ds;
+    b.parsedLogic = pl;
+  }
+  return b;
+}
+
 router.get('/bots', async (req, res) => {
   try {
-    const bots = await fallbackStore.getDerivBots();
+    const rawBots = await fallbackStore.getDerivBots();
+    const bots = (Array.isArray(rawBots) ? rawBots : []).map(normalizeBotForClient);
     res.json({ bots });
   } catch (err) {
     res.status(500).json({ error: err.message });

@@ -123,19 +123,17 @@ export default function DashboardDeriv() {
 
     for (const t of (derivLiveTrades || [])) {
       if (!t.contractId) continue
-      const tTime = new Date(t.openedAt || t._receivedAt || t.createdAt || Date.now()).getTime()
-      if (cutoff && tTime < cutoff) continue
+      const wsRecv = t._receivedAt ? new Date(t._receivedAt).getTime() : 0
+      if (cutoff && wsRecv && wsRecv < cutoff) continue
       map.set(String(t.contractId), t)
     }
 
     for (const t of (trades || [])) {
       if (!t.contractId || map.has(String(t.contractId))) continue
-      const tTime = new Date(t.openedAt || t._receivedAt || t.createdAt || Date.now()).getTime()
-      if (cutoff && tTime < cutoff) continue
       map.set(String(t.contractId), t)
     }
 
-    return Array.from(map.values()).sort((a, b) => new Date(b.openedAt || b._receivedAt) - new Date(a.openedAt || a._receivedAt))
+    return Array.from(map.values()).sort((a, b) => new Date(b.openedAt || b._receivedAt || 0) - new Date(a.openedAt || a._receivedAt || 0))
   }, [trades, derivLiveTrades, derivStreamClearedAt])
 
   useEffect(() => {
@@ -184,10 +182,7 @@ export default function DashboardDeriv() {
       }
       setBots(botsRes.data?.bots || [])
       setSessions(sessRes.data?.sessions || [])
-      const rawTrades = tradesRes.data?.trades || []
-      const cutoff = useStore.getState().derivStreamClearedAt ? new Date(useStore.getState().derivStreamClearedAt).getTime() : 0
-      const filtered = cutoff ? rawTrades.filter(t => new Date(t.openedAt || t.createdAt).getTime() >= cutoff) : rawTrades
-      setTrades(filtered)
+      setTrades(tradesRes.data?.trades || [])
     } catch (err) {
       console.error(err)
     } finally {
@@ -215,10 +210,7 @@ export default function DashboardDeriv() {
 
       if (accRes?.data?.accounts) setAccounts(accRes.data.accounts)
       if (sessRes?.data?.sessions) setSessions(sessRes.data.sessions)
-      const rawTrades = tradesRes?.data?.trades || []
-      const cutoff = useStore.getState().derivStreamClearedAt ? new Date(useStore.getState().derivStreamClearedAt).getTime() : 0
-      const filtered = cutoff ? rawTrades.filter(t => new Date(t.openedAt || t.createdAt).getTime() >= cutoff) : rawTrades
-      setTrades(filtered)
+      setTrades(tradesRes?.data?.trades || [])
     } catch (err) {
       if (err.response?.status === 429) {
         console.warn('[DashboardDeriv] Rate limited, temporisation du rafraîchissement...')
@@ -422,7 +414,7 @@ export default function DashboardDeriv() {
       // Vider automatiquement le flux en direct du robot précédent avant le démarrage d'une nouvelle session
       useStore.getState().clearDerivLiveTrades?.()
       setTrades([])
-      derivAPI.clearTrades?.().catch(() => {})
+      await derivAPI.clearTrades?.().catch(() => {})
 
       const res = await derivAPI.startSession({
         accountId: selectedAccount._id,
@@ -878,15 +870,14 @@ export default function DashboardDeriv() {
                 <table className="w-full text-xs text-left">
                   <thead className="text-slate-400 border-b border-slate-800 bg-slate-950/60 font-semibold">
                     <tr>
-                      <th className="py-3 px-4">Contrat #</th>
-                      <th className="py-3 px-4">Robot / Marché</th>
-                      <th className="py-3 px-4">Type de Contrat</th>
-                      <th className="py-3 px-4">Tick Entrée</th>
-                      <th className="py-3 px-4">Tick Sortie</th>
-                      <th className="py-3 px-4">Mise ($)</th>
-                      <th className="py-3 px-4">Statut en Direct</th>
-                      <th className="py-3 px-4">Gain Net</th>
-                      <th className="py-3 px-4 text-right">Heure</th>
+                      <th className="py-2.5 px-2.5">Type</th>
+                      <th className="py-2.5 px-2.5">Tick Entrée</th>
+                      <th className="py-2.5 px-2.5">Tick Sortie</th>
+                      <th className="py-2.5 px-2.5">Mise</th>
+                      <th className="py-2.5 px-2.5">Gain / Statut</th>
+                      <th className="py-2.5 px-2.5 hidden sm:table-cell">Marché</th>
+                      <th className="py-2.5 px-2.5 hidden md:table-cell">Contrat #</th>
+                      <th className="py-2.5 px-2.5 text-right">Heure</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/60 font-mono">
@@ -918,76 +909,47 @@ export default function DashboardDeriv() {
                                   : 'hover:bg-rose-500/5'
                           }`}
                         >
-                          <td className="py-3 px-4 text-slate-300 font-bold">
-                            {isVirtual ? (
-                              <span className="text-cyan-400 text-[11px]">VIRTUAL</span>
-                            ) : (
-                              `#${t.contractId?.slice(-8) || 'N/A'}`
-                            )}
-                          </td>
-                          <td className="py-3 px-4 font-sans font-semibold text-white">
-                            <div>{t.symbol}</div>
-                            {t.botName && <div className="text-[10px] text-slate-400 font-mono">{t.botName}</div>}
-                          </td>
-                          <td className="py-3 px-4">
+                          <td className="py-2.5 px-2.5 whitespace-nowrap">
                             <span className="text-emerald-400 font-bold">{formattedType}</span>
                           </td>
-                          <td className="py-3 px-4 text-slate-300 text-xs">
+                          <td className="py-2.5 px-2.5 text-slate-300 text-xs whitespace-nowrap">
                             {t.entryTick ? t.entryTick : '—'}
                           </td>
-                          <td className="py-3 px-4 text-slate-300 text-xs">
+                          <td className="py-2.5 px-2.5 text-slate-300 text-xs whitespace-nowrap">
                             {t.exitTick ? t.exitTick : isOpen ? '—' : (t.entryTick || 'N/A')}
                           </td>
-                          <td className="py-3 px-4 text-slate-200">
+                          <td className="py-2.5 px-2.5 text-slate-200 whitespace-nowrap">
                             {isVirtual ? (
                               <span className="text-cyan-300 font-semibold">virtual</span>
                             ) : (
                               Number(t.stake || 0).toFixed(2)
                             )}
                           </td>
-                          <td className="py-3 px-4">
+                          <td className={`py-2.5 px-2.5 font-bold text-xs whitespace-nowrap ${isOpen ? 'text-amber-400' : isWon ? 'text-emerald-400' : t.status === 'failed' ? 'text-slate-300' : 'text-rose-400'}`}>
                             {isVirtual ? (
-                              isWon ? (
-                                <Badge className="bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] w-fit">
-                                  VIRTUAL • WON
-                                </Badge>
-                              ) : (
-                                <Badge className="bg-rose-500/15 text-rose-300 border border-rose-500/30 text-[10px] w-fit">
-                                  VIRTUAL • LOST
-                                </Badge>
-                              )
+                              <span>{isWon ? 'won' : 'lost'}</span>
                             ) : isOpen ? (
-                              <Badge className="bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] animate-pulse flex items-center gap-1 w-fit">
-                                <RefreshCw className="w-3 h-3 animate-spin" /> EN COURS
-                              </Badge>
+                              <span className="text-amber-300 animate-pulse">EN COURS</span>
                             ) : isWon ? (
-                              <Badge className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[10px] flex items-center gap-1 w-fit">
-                                <CheckCircle2 className="w-3 h-3" /> GAGNÉ
-                              </Badge>
+                              <span>+{Number(t.profit || 0).toFixed(2)}</span>
                             ) : t.status === 'failed' ? (
-                              <Badge className="bg-slate-500/20 text-slate-300 border border-slate-500/40 text-[10px] w-fit" title={t.errorMessage || 'Position échouée et remboursée'}>
-                                ÉCHOUÉ (Remboursé)
-                              </Badge>
+                              <span className="text-slate-300">Remboursé</span>
                             ) : (
-                              <Badge className="bg-rose-500/20 text-rose-300 border border-rose-500/40 text-[10px] w-fit">
-                                PERDU
-                              </Badge>
+                              <span>-{Math.abs(Number(t.profit || t.stake || 0)).toFixed(2)}</span>
                             )}
                           </td>
-                          <td className={`py-3 px-4 font-bold text-xs ${isOpen ? 'text-amber-400' : isWon ? 'text-emerald-400' : t.status === 'failed' ? 'text-slate-300' : 'text-rose-400'}`}>
+                          <td className="py-2.5 px-2.5 font-sans font-semibold text-white hidden sm:table-cell">
+                            <div>{t.symbol}</div>
+                            {t.botName && <div className="text-[10px] text-slate-400 font-mono truncate max-w-[140px]">{t.botName}</div>}
+                          </td>
+                          <td className="py-2.5 px-2.5 text-slate-300 font-bold hidden md:table-cell">
                             {isVirtual ? (
-                              isWon ? 'won' : 'lost'
-                            ) : isOpen ? (
-                              <span className="text-slate-400">+{Number(t.payout ? t.payout - t.stake : t.stake * 0.38).toFixed(2)}$ pot.</span>
-                            ) : isWon ? (
-                              `+$${Number(t.profit || 0).toFixed(2)}`
-                            ) : t.status === 'failed' ? (
-                              '$0.00 (Remboursé)'
+                              <span className="text-cyan-400 text-[10px]">VIRTUAL</span>
                             ) : (
-                              `-$${Math.abs(Number(t.profit || t.stake || 0)).toFixed(2)}`
+                              `#${t.contractId?.slice(-8) || 'N/A'}`
                             )}
                           </td>
-                          <td className="py-3 px-4 text-slate-400 text-[11px] text-right">
+                          <td className="py-2.5 px-2.5 text-slate-400 text-[11px] text-right whitespace-nowrap">
                             {t.openedAt ? new Date(t.openedAt).toLocaleTimeString() : 'En direct'}
                           </td>
                         </tr>
@@ -995,7 +957,7 @@ export default function DashboardDeriv() {
                     })}
                     {allTrades.length === 0 && (
                       <tr>
-                        <td colSpan="9" className="py-8 text-center text-slate-400">
+                        <td colSpan="8" className="py-8 text-center text-slate-400">
                           <div className="flex flex-col items-center justify-center gap-2">
                             <Bot className="w-8 h-8 text-slate-600 animate-pulse" />
                             <span className="text-sm">Aucun contrat exécuté pour l'instant.</span>
@@ -1081,7 +1043,7 @@ export default function DashboardDeriv() {
                 <label className="text-xs text-slate-300 font-semibold mb-1 block">Mise Initiale ($)</label>
                 <Input
                   type="number"
-                  step="0.5"
+                  step="0.01"
                   min="0.35"
                   value={botStake}
                   onChange={(e) => setBotStake(e.target.value)}
