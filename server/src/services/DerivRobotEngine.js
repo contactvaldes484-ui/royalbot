@@ -165,6 +165,26 @@ class DerivRobotEngine {
 
     // ── 1. DIGITOVER (Respect strict des XML importés + Sniper Élite pour les robots natifs) ──
     if (contractType === 'DIGITOVER') {
+      const isBestOver02Bot = /best\s*over\s*0[.,]2/i.test(String(bot?.name || ''));
+      if (isBestOver02Bot) {
+        const sid = session?._id?.toString();
+        const vState = sid ? this.virtualStates.get(sid) : null;
+        const inRecovery =
+          Boolean(vState?.inVirtualMode) ||
+          Boolean(vState?.useOver2Next) ||
+          Number(session?.stats?.consecutiveLosses || 0) >= 1 ||
+          Number(session?.stats?.unrecoveredLoss || 0) > 0.02;
+        const chosenBarrier = inRecovery ? 2 : 0;
+        return {
+          shouldTrade: true,
+          contractType: 'DIGITOVER',
+          barrier: chosenBarrier,
+          reason: inRecovery
+            ? 'Best over 0.2 MG+2VH (Over 2 recovery/VH)'
+            : 'Best over 0.2 MG+2VH (Over 0 safe mode)',
+        };
+      }
+
       const isFlatOver1Bot = /Double\s*Over\s*With\s*analysis|Over\s*1\s*under\s*8\s*Recovery/i.test(String(bot?.name || ''));
       if (isFlatOver1Bot) {
         const sample25 = lastDigits.slice(-25);
@@ -375,8 +395,18 @@ class DerivRobotEngine {
       return { shouldTrade: true, contractType: 'DIGITDIFF', barrier: bestDigit, reason: `Markov Cold Differ: ${bestDigit} (proj=${projectedDigit}, freq=${counts[bestDigit]})` };
     }
 
-    // ── 4. DIGITEVEN & DIGITODD (Even / Odd Quantum Flow - Haute Précision) ──
+    // ── 4. DIGITEVEN & DIGITODD (Even / Odd Quantum Flow + Intuition Even strict) ──
     if (contractType === 'DIGITEVEN' || contractType === 'DIGITODD') {
+      const isIntuitionEvenBot = /intuition.*even/i.test(String(bot?.name || ''));
+      if (isIntuitionEvenBot || bot?.strategyType === 'file_custom') {
+        return {
+          shouldTrade: true,
+          contractType,
+          barrier: undefined,
+          reason: `${bot?.name || 'XML Bot'} (${contractType === 'DIGITEVEN' ? 'Even' : 'Odd'} strict)`,
+        };
+      }
+
       const sample = lastDigits.slice(-20);
       const evenCount = sample.filter(d => d % 2 === 0).length;
       const evenRatio = sample.length > 0 ? evenCount / sample.length : 0.5;
@@ -584,27 +614,50 @@ class DerivRobotEngine {
 
     const isDoubleOverFlatBot = /Double\s*Over\s*With\s*analysis/i.test(String(bot?.name || ''));
     const isV2OverUnderFlatBot = /Over\s*1\s*under\s*8\s*Recovery/i.test(String(bot?.name || ''));
+    const isIntuitionEvenBot = /intuition.*even/i.test(String(bot?.name || ''));
+    const isBestOver02Bot = /best\s*over\s*0[.,]2/i.test(String(bot?.name || ''));
     const isCustomFlatOver1Bot = isDoubleOverFlatBot || isV2OverUnderFlatBot;
+    if (isIntuitionEvenBot && !overrides.symbol && (!bot?.symbols || bot.symbols[0] === 'R_100')) {
+      symbol = 'R_10';
+    }
+    if (isBestOver02Bot && !overrides.symbol && (!bot?.symbols || bot.symbols[0] === 'R_100')) {
+      symbol = '1HZ100V';
+    }
     const initialStakeVal = isDoubleOverFlatBot
       ? 0.35
       : (isV2OverUnderFlatBot
         ? Number(overrides.initialStake || 0.35)
-        : Number(overrides.initialStake || defaultSettings.initialStake || (isRunsContract ? 0.35 : 1)));
+        : (isIntuitionEvenBot
+          ? Number(overrides.initialStake || defaultSettings.initialStake || 0.35)
+          : (isBestOver02Bot
+            ? Number(overrides.initialStake || defaultSettings.initialStake || 0.50)
+            : Number(overrides.initialStake || defaultSettings.initialStake || (isRunsContract ? 0.35 : 1)))));
     const currentBalance = Number(acc.balance !== undefined ? acc.balance : 0);
     if (currentBalance < initialStakeVal) {
       throw new Error(`Solde insuffisant sur ce compte (${acc.loginId} : $${currentBalance.toFixed(2)} USD). Veuillez basculer sur un compte Démo ou approvisionner votre compte.`);
     }
 
     const isHigherSetupsBot = /Higher\s*setups\s*only/i.test(String(bot?.name || ''));
+    const parsedStakeList = Array.isArray(bot?.parsedLogic?.stakeList) && bot.parsedLogic.stakeList.length > 0
+      ? bot.parsedLogic.stakeList
+      : (isIntuitionEvenBot
+        ? [initialStakeVal, +(initialStakeVal * 1.1715).toFixed(2), +(initialStakeVal * 2.428).toFixed(2), +(initialStakeVal * 5.0).toFixed(2), +(initialStakeVal * 10.3).toFixed(2), +(initialStakeVal * 21.14).toFixed(2)]
+        : []);
     const virtualHook = isCustomFlatOver1Bot
       ? { enabled: true, trigger: 1, startWhen: 'loss', stake: initialStakeVal }
-      : (overrides.virtualHook || (isHigherSetupsBot ? { enabled: true, trigger: 1, startWhen: 'loss', stake: 0.5 } : (defaultSettings.virtualHook || { enabled: false, trigger: 3, startWhen: 'loss', stake: 0.5 })));
+      : isIntuitionEvenBot
+        ? { enabled: true, trigger: Number(overrides.virtualHook?.trigger || defaultSettings.virtualHook?.trigger || 5), startWhen: 'loss', stake: initialStakeVal }
+        : isBestOver02Bot
+          ? { enabled: true, trigger: 2, startWhen: 'loss', stake: initialStakeVal }
+          : (overrides.virtualHook || (isHigherSetupsBot ? { enabled: true, trigger: 1, startWhen: 'loss', stake: 0.5 } : (defaultSettings.virtualHook || { enabled: false, trigger: 3, startWhen: 'loss', stake: 0.5 })));
     const martiStart = isCustomFlatOver1Bot ? 1 : (hasExplicitMartingale ? Number(overrides.martiStart || 1) : Number(overrides.martiStart || defaultSettings.martiStart || 1));
     const martiFactor = isCustomFlatOver1Bot
       ? 1
-      : (hasExplicitMartingale
-        ? userMartingaleMultiplier
-        : (isHigherSetupsBot ? 2.15 : Number(overrides.martiFactor || defaultSettings.martiFactor || userMartingaleMultiplier)));
+      : isBestOver02Bot
+        ? 5
+        : (hasExplicitMartingale
+          ? userMartingaleMultiplier
+          : (isHigherSetupsBot ? 2.15 : Number(overrides.martiFactor || defaultSettings.martiFactor || userMartingaleMultiplier)));
 
     let resolvedLossFactor = 1;
     if (overrides.lossFactor !== undefined && overrides.lossFactor !== null && !isNaN(Number(overrides.lossFactor))) {
@@ -626,10 +679,13 @@ class DerivRobotEngine {
       maxMartingaleSteps:   isCustomFlatOver1Bot ? 0 : (isHigherSetupsBot ? Math.max(5, Number(overrides.maxMartingaleSteps || defaultSettings.maxMartingaleSteps || 5)) : Number(overrides.maxMartingaleSteps || defaultSettings.maxMartingaleSteps || 4)),
       martiStart,
       martiFactor,
+      stakeList:            parsedStakeList,
       virtualHook,
       lossFactor:           resolvedLossFactor,
       customLogicCode:      overrides.customLogicCode || defaultSettings.customLogicCode || bot.customLogicCode || '',
     };
+
+    const effectiveContractType = isIntuitionEvenBot ? 'DIGITEVEN' : isBestOver02Bot ? 'DIGITOVER' : (bot.contractType || 'DIGITOVER');
 
     const session = await fallbackStore.createDerivSession({
       user: userId,
@@ -637,7 +693,7 @@ class DerivRobotEngine {
       bot: bot._id,
       botName: bot.name,
       symbol,
-      contractType: bot.contractType || 'DIGITOVER',
+      contractType: effectiveContractType,
       settings,
       stats: {
         totalTrades: 0,
@@ -676,11 +732,14 @@ class DerivRobotEngine {
     this._clear(sid);
     this.stopRequestedAt.delete(sid);
     const hasVh = Boolean(session.settings?.virtualHook?.enabled);
+    const isBestOver02 = /best\s*over\s*0[.,]2/i.test(String(session.botName || ''));
     this.virtualStates.set(sid, {
       inVirtualMode: hasVh,
       virtualLosses: 0,
       virtualWins: 0,
       virtualStreak: 0,
+      lastTickTime: null,
+      useOver2Next: isBestOver02,
     });
     const pollInterval = 3500; // Chaque 3.5 secondes pour une réactivité live maximale
     const handle = setInterval(() => this._tick(sid), pollInterval);
@@ -826,9 +885,53 @@ class DerivRobotEngine {
 
       if (hasVh && vState?.inVirtualMode) {
         const vhTrigger = Number(vhConfig.trigger || 3);
+        const latestTickTime = history?.times?.[history.times.length - 1];
+        const entryTickPrice = history?.prices?.[history.prices.length - 1] ?? null;
+
+        // Éviter les doublons sur exactement le même tick
+        if (latestTickTime && vState.lastTickTime === latestTickTime) {
+          ds.close();
+          return;
+        }
+        vState.lastTickTime = latestTickTime || Date.now();
+
         const simResult = this._simulateContract(targetContractType, history?.prices, session.settings.duration, targetBarrier);
 
         if (simResult !== null) {
+          // Enregistrer et diffuser l'ordre virtuel exactement comme un contrat dans le flux en direct
+          const vTrade = await fallbackStore.createDerivTrade({
+            user: session.user,
+            session: session._id,
+            derivAccount: acc._id,
+            botName: bot?.name || session.botName,
+            isManual: false,
+            isVirtual: true,
+            contractId: `VH_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+            transactionId: '',
+            symbol: session.symbol,
+            contractType: targetContractType,
+            barrier: targetContractType.startsWith('DIGIT') && targetBarrier !== undefined ? String(targetBarrier) : '',
+            stake: 0,
+            payout: 0,
+            profit: 0,
+            entryTick: entryTickPrice !== null ? Number(entryTickPrice) : null,
+            exitTick: entryTickPrice !== null ? Number(entryTickPrice) : null,
+            status: simResult ? 'won' : 'lost',
+            openedAt: new Date(),
+            closedAt: new Date(),
+          });
+
+          if (global.broadcastToUser) {
+            global.broadcastToUser(session.user.toString(), {
+              type: 'deriv_trade_result',
+              sessionId: session._id,
+              isVirtual: true,
+              trade: vTrade.toObject ? vTrade.toObject() : vTrade,
+              stats: session.stats,
+              balance: acc.balance,
+            });
+          }
+
           if (simResult === false) {
             // Perte simulée
             vState.virtualLosses += 1;
@@ -1021,11 +1124,14 @@ class DerivRobotEngine {
       }
 
       // Enregistrer le trade
+      const lastKnownTick = history?.prices?.[history.prices.length - 1] ?? null;
       const trade = await fallbackStore.createDerivTrade({
         user: session.user,
         session: session._id,
         derivAccount: acc._id,
+        botName: bot?.name || session.botName,
         isManual: false,
+        isVirtual: false,
         contractId: String(buyRes.contract_id),
         transactionId: String(buyRes.transaction_id || ''),
         symbol: session.symbol,
@@ -1033,6 +1139,7 @@ class DerivRobotEngine {
         barrier: targetContractType.startsWith('DIGIT') ? String(targetBarrier || '') : '',
         stake: Number(proposal.ask_price),
         payout: Number(proposal.payout || 0),
+        entryTick: lastKnownTick !== null ? Number(lastKnownTick) : null,
         status: 'open',
         openedAt: new Date(),
       });
@@ -1097,7 +1204,10 @@ class DerivRobotEngine {
           trade.status = isWon ? 'won' : 'lost';
           trade.profit = profit;
           trade.closedAt = new Date();
-          trade.exitTick = status?.exit_tick;
+          if (status?.entry_tick !== undefined && status?.entry_tick !== null) {
+            trade.entryTick = Number(status.entry_tick);
+          }
+          trade.exitTick = status?.exit_tick ?? trade.entryTick;
           if (trade.save) await trade.save().catch(() => {});
 
           // Rafraîchir le solde après règlement
@@ -1122,9 +1232,13 @@ class DerivRobotEngine {
             const hasVh = Boolean(vhConfig?.enabled);
             const vState = this.virtualStates.get(sessionId);
 
+            const isBestOver02Bot = /best\s*over\s*0[.,]2/i.test(String(bot?.name || updatedSession?.botName || ''));
+            const isIntuitionEvenBot = /intuition.*even/i.test(String(bot?.name || updatedSession?.botName || ''));
             const isFlatStakeSystemBot =
               bot?.slug === 'wealth-under-8-dual-barrier-pro' ||
               bot?.slug === 'apex-over-1-split-sniper' ||
+              isBestOver02Bot ||
+              isIntuitionEvenBot ||
               /Double\s*Over\s*With\s*analysis|Over\s*1\s*under\s*8\s*Recovery/i.test(String(bot?.name || updatedSession?.botName || ''));
             const isSplitBot =
               !isFlatStakeSystemBot &&
@@ -1140,15 +1254,11 @@ class DerivRobotEngine {
               updatedSession.stats.wins += 1;
 
               if (isImportedDigitBot && unrecoveredLoss > 0) {
-                // Split-Recovery DBotPro :
-                // 1.00$ perdu -> 1.01$ gagne +0.54$ -> reste 0.46$ (consecutiveLosses remis à 0 pour le split suivant)
                 unrecoveredLoss = +(unrecoveredLoss - Math.abs(profit)).toFixed(2);
                 if (unrecoveredLoss > 0.02) {
                   updatedSession.stats.unrecoveredLoss = unrecoveredLoss;
                   updatedSession.stats.consecutiveLosses = 0;
-                  // Conserver la même mise de récupération pour le 2e split (ex: 1.01$ ou 1.47$)
                 } else {
-                  // Toute la perte du cycle est remboursée -> retour à la barrière 8 et mise initiale 1.00$
                   updatedSession.stats.unrecoveredLoss = 0;
                   updatedSession.stats.consecutiveLosses = 0;
                   updatedSession.stats.currentStake = updatedSession.settings.initialStake;
@@ -1156,12 +1266,15 @@ class DerivRobotEngine {
               } else {
                 updatedSession.stats.unrecoveredLoss = 0;
                 updatedSession.stats.consecutiveLosses = 0;
-                // Règle : Si le trade gagne, retour immédiat au prix initial
-                updatedSession.stats.currentStake = updatedSession.settings.initialStake;
+                // Retour immédiat à la mise initiale après gain (et passage sur Over 0 pour Best over 0.2)
+                updatedSession.stats.currentStake = Array.isArray(updatedSession.settings?.stakeList) && updatedSession.settings.stakeList.length > 0
+                  ? Number(updatedSession.settings.stakeList[0] || updatedSession.settings.initialStake)
+                  : updatedSession.settings.initialStake;
+                if (vState) vState.useOver2Next = false;
               }
 
-              // Si le Virtual Hook est activé, retour en mode virtuel pour filtrer la prochaine entrée !
-              if (hasVh && vState && Number(updatedSession.stats.unrecoveredLoss || 0) === 0) {
+              // Revenir en mode virtuel après gain UNIQUEMENT si startWhen === 'always' (sinon on continue le stream réel tant qu'on gagne)
+              if (hasVh && vState && vhConfig?.startWhen === 'always' && Number(updatedSession.stats.unrecoveredLoss || 0) === 0) {
                 vState.inVirtualMode = true;
                 vState.virtualLosses = 0;
               }
@@ -1170,19 +1283,39 @@ class DerivRobotEngine {
               updatedSession.stats.consecutiveLosses += 1;
 
               const maxStakeAllowed = updatedSession.settings.maxStake || 50;
+              const sessionStakeList = Array.isArray(updatedSession.settings?.stakeList) ? updatedSession.settings.stakeList : [];
 
-              if (isImportedDigitBot) {
-                // Calcul exact DBotPro Split-Recovery :
-                // - 1ère perte (-1.00$) -> unrecoveredLoss = 1.00$ -> mise = 1.01$ (2-split)
-                // - Si 1er split gagne (+0.54$, consecutiveLosses=0) puis 2e split perd (-1.01$, consecutiveLosses=1) -> unrecoveredLoss = 1.47$ -> mise = 1.47$ (2-split)
-                // - Si 2 pertes consécutives sans gain intermédiaire (consecutiveLosses >= 2) -> récupération directe en 1 gain (unrecoveredLoss / 0.535)
+              if (isBestOver02Bot) {
+                // Best over 0.2 MG + 2VH : après perte -> passage en 2VH virtuel sur Over 2 puis MG 5x sur Over 2
+                unrecoveredLoss = +(unrecoveredLoss + Math.abs(profit)).toFixed(2);
+                updatedSession.stats.unrecoveredLoss = unrecoveredLoss;
+                updatedSession.stats.currentStake = Math.min(
+                  Math.max(updatedSession.settings.initialStake, +(unrecoveredLoss * 5).toFixed(2)),
+                  maxStakeAllowed
+                );
+                if (vState) {
+                  vState.useOver2Next = true;
+                  vState.inVirtualMode = true;
+                  vState.virtualLosses = 0;
+                }
+              } else if (sessionStakeList.length > 0) {
+                // Progression exacte via stakeList (ex: 0.35 -> 0.41 -> 0.85...) + retour en Virtual Hook
+                const stepIdx = Math.min(updatedSession.stats.consecutiveLosses, sessionStakeList.length - 1);
+                updatedSession.stats.currentStake = Math.min(
+                  Number(sessionStakeList[stepIdx] || updatedSession.settings.initialStake),
+                  maxStakeAllowed
+                );
+                if (hasVh && vState) {
+                  vState.inVirtualMode = true;
+                  vState.virtualLosses = 0;
+                }
+              } else if (isImportedDigitBot) {
                 const prevUnrecovered = unrecoveredLoss;
                 unrecoveredLoss = +(unrecoveredLoss + Math.abs(profit)).toFixed(2);
                 updatedSession.stats.unrecoveredLoss = unrecoveredLoss;
 
                 let nextRecoveryStake;
                 if (bot?.isSystem && bot?.parsedLogic?.splitRecovery) {
-                  // Pour Quantum Differ (récupération sur Under 7 / Over 2 à +40% payout) vs Dual-Barrier Pro (Under 6 / Over 3 à +53.5% payout)
                   const recPayout = updatedSession.contractType === 'DIGITDIFF' ? 0.40 : 0.535;
                   nextRecoveryStake = +((unrecoveredLoss * 1.05) / recPayout).toFixed(2);
                 } else if (prevUnrecovered === 0) {
@@ -1200,6 +1333,10 @@ class DerivRobotEngine {
                   updatedSession.stats.consecutiveLosses = 0;
                   updatedSession.stats.currentStake = updatedSession.settings.initialStake;
                 }
+                if (hasVh && vState && vhConfig?.startWhen !== 'never') {
+                  vState.inVirtualMode = true;
+                  vState.virtualLosses = 0;
+                }
               } else {
                 const martiStart = Number(updatedSession.settings.martiStart || 1);
                 const explicitMult = Number(updatedSession.settings.martingaleMultiplier || 1);
@@ -1208,7 +1345,6 @@ class DerivRobotEngine {
                   : Number(updatedSession.settings.martiFactor || 1);
                 const maxSteps = Number(updatedSession.settings.maxMartingaleSteps || 4);
 
-                // Vérification du déclenchement Martingale selon martiStart
                 if (hasActiveMartingale && updatedSession.stats.consecutiveLosses >= martiStart) {
                   let nextStake = updatedSession.stats.currentStake;
                   if (martiFactor > 0 && martiFactor < 1) {
@@ -1221,13 +1357,13 @@ class DerivRobotEngine {
                   if (updatedSession.stats.consecutiveLosses >= martiStart + maxSteps) {
                     updatedSession.stats.currentStake = updatedSession.settings.initialStake;
                     updatedSession.stats.consecutiveLosses = 0;
-                    if (hasVh && vState) {
-                      vState.inVirtualMode = true;
-                      vState.virtualLosses = 0;
-                    }
                   }
                 } else {
                   updatedSession.stats.currentStake = updatedSession.settings.initialStake;
+                }
+                if (hasVh && vState && (vhConfig?.startWhen || 'loss') === 'loss') {
+                  vState.inVirtualMode = true;
+                  vState.virtualLosses = 0;
                 }
               }
             }

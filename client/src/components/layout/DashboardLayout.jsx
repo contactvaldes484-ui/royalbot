@@ -7,11 +7,13 @@ import BackButton from '../ui/BackButton'
 import {
   LayoutDashboard, Bot, BarChart3, History, Wallet, Settings,
   CreditCard, Users, ChevronLeft, ChevronRight, LogOut, Crown,
-  Sun, Moon, Monitor, BookOpen, MessageCircle, Copy, DollarSign, Brain, Activity, Bell, Bitcoin, Zap, Send
+  Sun, Moon, Monitor, BookOpen, MessageCircle, Copy, DollarSign, Brain, Activity, Bell, Bitcoin, Zap, Send,
+  TrendingUp, Menu, X
 } from 'lucide-react'
 
 export default function DashboardLayout() {
   const [collapsed, setCollapsed] = useState(false)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const { user, isAuthenticated, logout, theme, toggleTheme, language, toggleLanguage, platformSettings } = useStore()
   const location = useLocation()
   const navigate = useNavigate()
@@ -46,6 +48,7 @@ export default function DashboardLayout() {
   const menuItems = [
     { icon: LayoutDashboard, label: 'Dashboard', href: '/dashboard' },
     { icon: Bot, label: 'Robots de Trading', href: '/dashboard/bots', highlight: true },
+    { icon: TrendingUp, label: 'Robots Forex MT4/MT5', href: '/dashboard/forex-robots', highlight: true },
     { icon: Zap, label: 'Deriv SmartTrader', href: '/dashboard/deriv', highlight: true },
     { icon: Bitcoin, label: 'Binance & Bybit', href: '/dashboard/binance' },
     { icon: Activity, label: 'Scanner IA', href: aiScannerUrl, external: true, highlight: true },
@@ -207,6 +210,14 @@ export default function DashboardLayout() {
             <span className="font-bold gradient-text">{pName}</span>
           </Link>
           <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => setMobileMenuOpen(v => !v)}
+              title="Menu"
+              className="px-2 py-1 rounded-md border border-indigo-400/30 bg-indigo-500/10 text-indigo-300 text-xs font-bold flex items-center gap-1"
+            >
+              {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+              <span>Menu</span>
+            </button>
             {platformSettings?.telegramLink && (
               <a
                 href={platformSettings.telegramLink}
@@ -236,19 +247,66 @@ export default function DashboardLayout() {
           </div>
         </div>
 
+        {/* Mobile drawer menu */}
+        {mobileMenuOpen && (
+          <div className="md:hidden border-b border-indigo-400/20 bg-[#090D24] px-3 py-2 space-y-1 max-h-72 overflow-y-auto">
+            {menuItems.map(item => item.external ? (
+              <a
+                key={item.label}
+                href={item.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-cyan-400 hover:bg-cyan-500/10"
+              >
+                <item.icon className="h-4 w-4 shrink-0" />
+                <span>{item.label}</span>
+              </a>
+            ) : (
+              <Link
+                key={item.href}
+                to={item.href}
+                onClick={() => setMobileMenuOpen(false)}
+                className={`flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium ${
+                  isActive(item.href) ? 'bg-violet-600 text-white' : 'text-slate-200 hover:bg-indigo-500/15'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <item.icon className="h-4 w-4 shrink-0" />
+                  <span>{item.label}</span>
+                </span>
+                {item.highlight && <span className="text-[9px] bg-blue-500 text-white px-1 rounded font-bold">NEW</span>}
+              </Link>
+            ))}
+          </div>
+        )}
+
         {/* Mobile bottom nav */}
-        <div className="md:hidden fixed bottom-0 left-0 right-0 z-50 border-t border-indigo-400/20 bg-[#090D24]/95 backdrop-blur-xl flex justify-around py-2">
-          {[menuItems[0], menuItems[1], menuItems[2], menuItems[3], menuItems[4]].map(item => item && (
-            <Link
-              key={item.href}
-              to={item.href}
-              className={`flex flex-col items-center gap-1 px-2 py-1 text-xs ${
-                isActive(item.href) ? 'text-primary' : item.highlight ? 'text-blue-500' : 'text-muted-foreground'
-              }`}
-            >
-              <item.icon className="h-4 w-4" />
-              <span className="text-[10px]">{item.label}</span>
-            </Link>
+        <div className="md:hidden fixed bottom-0 left-0 right-0 z-50 border-t border-indigo-400/20 bg-[#090D24]/95 backdrop-blur-xl flex items-center overflow-x-auto justify-between px-1 py-2 gap-1">
+          {[menuItems[0], menuItems[1], menuItems[2], menuItems[3], menuItems[4], menuItems[5]].map(item => item && (
+            item.external ? (
+              <a
+                key={item.label}
+                href={item.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex flex-col items-center gap-1 px-2 py-1 text-xs min-w-[64px] shrink-0 text-cyan-400"
+              >
+                <item.icon className="h-4 w-4" />
+                <span className="text-[10px] whitespace-nowrap">{item.label}</span>
+              </a>
+            ) : (
+              <Link
+                key={item.href}
+                to={item.href}
+                className={`flex flex-col items-center gap-1 px-2 py-1 text-xs min-w-[64px] shrink-0 ${
+                  isActive(item.href) ? 'text-primary' : item.highlight ? 'text-blue-400' : 'text-muted-foreground'
+                }`}
+              >
+                <item.icon className="h-4 w-4" />
+                <span className="text-[10px] whitespace-nowrap truncate max-w-[70px]">{item.label.replace('MT4/MT5', '').trim()}</span>
+              </Link>
+            )
           ))}
         </div>
 

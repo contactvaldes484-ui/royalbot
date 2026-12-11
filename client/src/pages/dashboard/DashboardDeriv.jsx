@@ -881,48 +881,82 @@ export default function DashboardDeriv() {
                       <th className="py-3 px-4">Contrat #</th>
                       <th className="py-3 px-4">Robot / Marché</th>
                       <th className="py-3 px-4">Type de Contrat</th>
+                      <th className="py-3 px-4">Tick Entrée</th>
+                      <th className="py-3 px-4">Tick Sortie</th>
                       <th className="py-3 px-4">Mise ($)</th>
                       <th className="py-3 px-4">Statut en Direct</th>
                       <th className="py-3 px-4">Gain Net</th>
-                      <th className="py-3 px-4">Tick Sortie</th>
                       <th className="py-3 px-4 text-right">Heure</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/60 font-mono">
-                    {allTrades.slice(0, 15).map(t => {
-                      const isOpen = t.status === 'open'
-                      const isWon = t.status === 'won' || Number(t.profit) > 0
-                      const isLost = t.status === 'lost' || (t.status !== 'open' && Number(t.profit) < 0)
+                    {allTrades.slice(0, 30).map(t => {
+                      const isVirtual = Boolean(t.isVirtual || String(t.contractId || '').startsWith('VH_'))
+                      const isOpen = !isVirtual && t.status === 'open'
+                      const isWon = isVirtual ? t.status === 'won' : (t.status === 'won' || Number(t.profit) > 0)
+                      const isLost = isVirtual ? t.status === 'lost' : (t.status === 'lost' || (t.status !== 'open' && Number(t.profit) < 0))
+                      const cUpper = String(t.contractType || '').toUpperCase()
+                      const formattedType =
+                        cUpper === 'DIGITEVEN' ? 'Even'
+                        : cUpper === 'DIGITODD' ? 'Odd'
+                        : cUpper === 'DIGITOVER' ? `Over ${t.barrier ?? ''}`
+                        : cUpper === 'DIGITUNDER' ? `Under ${t.barrier ?? ''}`
+                        : cUpper === 'DIGITMATCH' ? `Match ${t.barrier ?? ''}`
+                        : cUpper === 'DIGITDIFF' ? `Diff ${t.barrier ?? ''}`
+                        : `${t.contractType}${t.barrier ? ` (${t.barrier})` : ''}`
 
                       return (
                         <tr
                           key={t._id || t.contractId}
                           className={`transition ${
-                            isOpen
-                              ? 'bg-amber-500/10 hover:bg-amber-500/15'
-                              : isWon
-                              ? 'hover:bg-emerald-500/5'
-                              : 'hover:bg-rose-500/5'
+                            isVirtual
+                              ? 'bg-cyan-500/5 hover:bg-cyan-500/10'
+                              : isOpen
+                                ? 'bg-amber-500/10 hover:bg-amber-500/15'
+                                : isWon
+                                  ? 'hover:bg-emerald-500/5'
+                                  : 'hover:bg-rose-500/5'
                           }`}
                         >
                           <td className="py-3 px-4 text-slate-300 font-bold">
-                            #{t.contractId?.slice(-8) || 'N/A'}
+                            {isVirtual ? (
+                              <span className="text-cyan-400 text-[11px]">VIRTUAL</span>
+                            ) : (
+                              `#${t.contractId?.slice(-8) || 'N/A'}`
+                            )}
                           </td>
                           <td className="py-3 px-4 font-sans font-semibold text-white">
                             <div>{t.symbol}</div>
                             {t.botName && <div className="text-[10px] text-slate-400 font-mono">{t.botName}</div>}
                           </td>
                           <td className="py-3 px-4">
-                            <span className="text-emerald-400 font-bold">{t.contractType}</span>
-                            {t.barrier !== undefined && t.barrier !== null && t.barrier !== '' && (
-                              <span className="text-slate-400 text-[11px] ml-1">({t.barrier})</span>
-                            )}
+                            <span className="text-emerald-400 font-bold">{formattedType}</span>
+                          </td>
+                          <td className="py-3 px-4 text-slate-300 text-xs">
+                            {t.entryTick ? t.entryTick : '—'}
+                          </td>
+                          <td className="py-3 px-4 text-slate-300 text-xs">
+                            {t.exitTick ? t.exitTick : isOpen ? '—' : (t.entryTick || 'N/A')}
                           </td>
                           <td className="py-3 px-4 text-slate-200">
-                            ${Number(t.stake || 0).toFixed(2)}
+                            {isVirtual ? (
+                              <span className="text-cyan-300 font-semibold">virtual</span>
+                            ) : (
+                              Number(t.stake || 0).toFixed(2)
+                            )}
                           </td>
                           <td className="py-3 px-4">
-                            {isOpen ? (
+                            {isVirtual ? (
+                              isWon ? (
+                                <Badge className="bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] w-fit">
+                                  VIRTUAL • WON
+                                </Badge>
+                              ) : (
+                                <Badge className="bg-rose-500/15 text-rose-300 border border-rose-500/30 text-[10px] w-fit">
+                                  VIRTUAL • LOST
+                                </Badge>
+                              )
+                            ) : isOpen ? (
                               <Badge className="bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] animate-pulse flex items-center gap-1 w-fit">
                                 <RefreshCw className="w-3 h-3 animate-spin" /> EN COURS
                               </Badge>
@@ -941,7 +975,9 @@ export default function DashboardDeriv() {
                             )}
                           </td>
                           <td className={`py-3 px-4 font-bold text-xs ${isOpen ? 'text-amber-400' : isWon ? 'text-emerald-400' : t.status === 'failed' ? 'text-slate-300' : 'text-rose-400'}`}>
-                            {isOpen ? (
+                            {isVirtual ? (
+                              isWon ? 'won' : 'lost'
+                            ) : isOpen ? (
                               <span className="text-slate-400">+{Number(t.payout ? t.payout - t.stake : t.stake * 0.38).toFixed(2)}$ pot.</span>
                             ) : isWon ? (
                               `+$${Number(t.profit || 0).toFixed(2)}`
@@ -951,9 +987,6 @@ export default function DashboardDeriv() {
                               `-$${Math.abs(Number(t.profit || t.stake || 0)).toFixed(2)}`
                             )}
                           </td>
-                          <td className="py-3 px-4 text-slate-400 text-xs">
-                            {t.exitTick ? t.exitTick : isOpen ? '—' : 'N/A'}
-                          </td>
                           <td className="py-3 px-4 text-slate-400 text-[11px] text-right">
                             {t.openedAt ? new Date(t.openedAt).toLocaleTimeString() : 'En direct'}
                           </td>
@@ -962,7 +995,7 @@ export default function DashboardDeriv() {
                     })}
                     {allTrades.length === 0 && (
                       <tr>
-                        <td colSpan="8" className="py-8 text-center text-slate-400">
+                        <td colSpan="9" className="py-8 text-center text-slate-400">
                           <div className="flex flex-col items-center justify-center gap-2">
                             <Bot className="w-8 h-8 text-slate-600 animate-pulse" />
                             <span className="text-sm">Aucun contrat exécuté pour l'instant.</span>

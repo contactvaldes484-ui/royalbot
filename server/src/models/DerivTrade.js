@@ -6,6 +6,8 @@ const DerivTradeSchema = new mongoose.Schema({
   derivAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'DerivAccount', required: true },
 
   isManual:     { type: Boolean, default: false }, // true = SmartTrader manuel, false = Robot automatique
+  isVirtual:    { type: Boolean, default: false, index: true }, // true = ordre virtuel (Virtual Hook)
+  botName:      { type: String, default: '' },
 
   contractId:   { type: String, required: true, index: true },
   transactionId:{ type: String, default: '' },

@@ -83,6 +83,7 @@ class DerivBotFileParser {
 
     // Extraire toutes les variables initialisées via variables_set dans initXml
     const varValues = {};
+    let stakeList = [];
     const varSetRegex = /<block[^>]*type=["']variables_set["'][^>]*>[\s\S]*?<field\s+name=["']VAR["'][^>]*>([^<]+)<\/field>[\s\S]*?<value\s+name=["']VALUE["']>([\s\S]*?)<\/value>/gi;
     let m;
     while ((m = varSetRegex.exec(initXml)) !== null) {
@@ -92,6 +93,33 @@ class DerivBotFileParser {
       if (numMatch && varValues[varName] === undefined) {
         const parsedNum = parseFloat(numMatch[1]);
         if (!isNaN(parsedNum)) varValues[varName] = parsedNum;
+      }
+    }
+
+    // Extraction avec profondeur équilibrée des listes Blockly (stakeList / stakes via lists_create_with)
+    const listStartRegex = /<field\s+name=["']VAR["'][^>]*>([^<]*(?:stake.*list|list.*stake|stakes)[^<]*)<\/field>[\s\S]{0,250}?<block[^>]*type=["']lists_create_with["'][^>]*>/gi;
+    const lm = listStartRegex.exec(initXml);
+    if (lm) {
+      let depth = 1;
+      let pos = lm.index + lm[0].length;
+      const tagRegex = /<\/?block\b[^>]*>/gi;
+      tagRegex.lastIndex = pos;
+      let tm;
+      while ((tm = tagRegex.exec(initXml)) !== null && depth > 0) {
+        if (tm[0].startsWith('</block')) depth -= 1;
+        else if (!tm[0].endsWith('/>')) depth += 1;
+        if (depth === 0) {
+          const listBody = initXml.slice(pos, tm.index);
+          const nums = [];
+          const listNumRegex = /<field\s+name=["']NUM["']>(-?[\d.]+)<\/field>/gi;
+          let lnm;
+          while ((lnm = listNumRegex.exec(listBody)) !== null) {
+            const val = parseFloat(lnm[1]);
+            if (!isNaN(val) && val > 0) nums.push(val);
+          }
+          if (nums.length > 0) stakeList = nums;
+          break;
+        }
       }
     }
 
@@ -285,19 +313,43 @@ class DerivBotFileParser {
 
     // 8. Virtual Hook (Simulation de pertes virtuelles avant mise réelle)
     let virtualHook = { enabled: false, trigger: 3, startWhen: 'loss', stake: 0.5 };
-    const hasVh = xmlStr.includes('type="virtualhook"') || xmlStr.includes('name="VH_STATE_LIST"') || xmlStr.includes('main_account');
-    if (hasVh) {
+    const hasVh = xmlStr.includes('type="virtualhook"')
+      || xmlStr.includes('name="VH_STATE_LIST"')
+      || xmlStr.includes('main_account')
+      || /virtual\s*hook|\b\d*\s*vh\b/i.test(fileName);
+    const customVhTriggerVar = findVarByKeywords(['vh', 'virtual loss', 'virtual_loss', 'max virtual', 'virtual count']);
+    if (hasVh || customVhTriggerVar !== undefined) {
       const isEnabled = !xmlStr.includes('<field name="VH_STATE_LIST">disabled</field>');
       const trigMatch = xmlStr.match(/<value\s+name=["']VH_TRIGGER["']>[\s\S]*?<field\s+name=["']NUM["']>([^<]+)<\/field>/i);
       const whenMatch = xmlStr.match(/<field\s+name=["']VH_STARTWHEN_LIST["']>([^<]+)<\/field>/i);
       const vhStakeMatch = xmlStr.match(/<value\s+name=["']VH_STAKE["']>[\s\S]*?<field\s+name=["']NUM["']>([^<]+)<\/field>/i);
+      const nameVhMatch = fileName.match(/(\d+)\s*VH/i);
 
       virtualHook = {
         enabled: isEnabled,
-        trigger: trigMatch ? parseInt(trigMatch[1], 10) || 3 : 3,
+        trigger: trigMatch
+          ? (parseInt(trigMatch[1], 10) || 3)
+          : (customVhTriggerVar ? Math.max(1, parseInt(customVhTriggerVar, 10)) : (nameVhMatch ? parseInt(nameVhMatch[1], 10) : 3)),
         startWhen: whenMatch ? whenMatch[1].trim().toLowerCase() : 'loss',
-        stake: vhStakeMatch ? parseFloat(vhStakeMatch[1]) || 0.5 : 0.5,
+        stake: vhStakeMatch ? parseFloat(vhStakeMatch[1]) || initialStake : initialStake,
       };
+    }
+
+    // Détection spécifique des deux robots populaires : Intuition Even VH.stakeList & Best over 0.2 MG + 2VH
+    if (/intuition.*even/i.test(fileName)) {
+      contractType = 'DIGITEVEN';
+      if (symbol === 'R_100' && !xmlStr.includes('R_100')) symbol = 'R_10';
+      if (!stakeList.length) stakeList = [initialStake || 0.35, 0.41, 0.85, 1.75, 3.60, 7.40, 15.20];
+      initialStake = stakeList[0] || 0.35;
+      virtualHook = { enabled: true, trigger: virtualHook.trigger || 5, startWhen: 'loss', stake: initialStake };
+    }
+    if (/best\s*over\s*0[.,]2/i.test(fileName)) {
+      contractType = 'DIGITOVER';
+      barrier = '0';
+      recoveryBarrier = '2';
+      initialStake = initialStake === 1 ? 0.50 : initialStake;
+      martingaleMultiplier = 5;
+      virtualHook = { enabled: true, trigger: 2, startWhen: 'loss', stake: initialStake };
     }
 
     // 9. Paramètres de Martingale avancée (Ultimate Trader Bot / Fruitfella / Multi-Loss Recovery)
@@ -373,6 +425,7 @@ class DerivBotFileParser {
         martiStart,
         martiLossLevel,
         virtualHook,
+        stakeList,
         variables: varValues,
       },
     };

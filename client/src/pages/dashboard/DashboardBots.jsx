@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../components/ui/card'
 import { Button } from '../../components/ui/button'
 import { Badge } from '../../components/ui/badge'
@@ -206,8 +206,11 @@ const DEFAULT_BYBIT_BOTS = [
 export default function DashboardBots() {
   const { user, platformSettings } = useStore()
   const navigate = useNavigate()
-
-  const [activeTab, setActiveTab] = useState('deriv') // 'deriv' | 'binance' | 'bybit'
+  const [searchParams] = useSearchParams()
+  const initialTab = searchParams.get('tab')
+  const [activeTab, setActiveTab] = useState(
+    ['forex', 'deriv', 'binance', 'bybit'].includes(initialTab) ? initialTab : 'deriv'
+  ) // 'forex' | 'deriv' | 'binance' | 'bybit'
   const [derivBots, setDerivBots] = useState([])
   const [binanceBots, setBinanceBots] = useState([])
   const [bybitBots, setBybitBots] = useState([])
@@ -359,7 +362,31 @@ export default function DashboardBots() {
       </div>
 
       {/* ── BROKER CONNECTION STATUS PILLS ── */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+        {/* Forex MT4/MT5 MetaApi Status */}
+        <div
+          onClick={() => setActiveTab('forex')}
+          className="p-3.5 rounded-xl border border-cyan-500/40 bg-cyan-500/10 flex items-center justify-between cursor-pointer hover:border-cyan-400 transition"
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-cyan-500/20 flex items-center justify-center text-cyan-400 font-bold">
+              <TrendingUp className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="text-xs font-bold flex items-center gap-1.5">
+                Forex MT4 / MT5
+                <span className="text-[9px] px-1.5 py-0.2 rounded font-bold bg-emerald-500/20 text-emerald-300">M5 ≥80%</span>
+              </div>
+              <div className="text-[11px] text-muted-foreground">
+                4 Robots Scalping MetaApi
+              </div>
+            </div>
+          </div>
+          <Button size="sm" variant="outline" className="h-7 text-xs border-cyan-500/40 text-cyan-300">
+            Ouvrir
+          </Button>
+        </div>
+
         {/* Deriv Status */}
         <div className={`p-3.5 rounded-xl border flex items-center justify-between ${
           isDerivConnected ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-card border-border'

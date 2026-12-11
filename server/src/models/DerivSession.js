@@ -22,6 +22,7 @@ const DerivSessionSchema = new mongoose.Schema({
     maxMartingaleSteps:   { type: Number, default: 4 },
     martiStart:           { type: Number, default: 1 },
     martiFactor:          { type: Number, default: 1 },
+    stakeList:            { type: [Number], default: [] },
     virtualHook:          { type: mongoose.Schema.Types.Mixed, default: null },
     lossFactor:           { type: Number, default: 1 },
     customLogicCode:      { type: String, default: '' },

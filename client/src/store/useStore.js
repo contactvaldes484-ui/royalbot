@@ -328,6 +328,7 @@ const useStore = create((set, get) => ({
           ? prev.map(t => t.contractId === trade.contractId ? trade : t)
           : [trade, ...prev].slice(0, 50)
         set({ derivLiveTrades })
+        if (trade.isVirtual || msg.isVirtual) break
         const isFailed = trade.status === 'failed'
         const isWon = !isFailed && (trade.status === 'won' || Number(trade.profit) > 0)
         get().addNotification?.({
