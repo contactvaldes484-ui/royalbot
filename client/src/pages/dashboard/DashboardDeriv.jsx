@@ -929,7 +929,7 @@ export default function DashboardDeriv() {
                             {isVirtual ? (
                               <span>{isWon ? 'won' : 'lost'}</span>
                             ) : isOpen ? (
-                              <span className="text-amber-300 animate-pulse">EN COURS</span>
+                              <span className="text-amber-300">+{Number(t.payout ? t.payout - t.stake : t.stake * 0.38).toFixed(2)}$ pot.</span>
                             ) : isWon ? (
                               <span>+{Number(t.profit || 0).toFixed(2)}</span>
                             ) : t.status === 'failed' ? (
