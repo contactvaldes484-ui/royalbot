@@ -232,7 +232,59 @@ router.get('/accounts', authenticate, async (req, res) => {
   }
 });
 
+// Create or return user's FREE Live Market Demo Simulator Account ($10,000 USD, no subscription needed)
+router.post('/accounts/demo', authenticate, async (req, res) => {
+  try {
+    let demoAcc = await ForexAccount.findOne({ user: req.user._id, isDemoSimulator: true, isActive: true });
+    if (!demoAcc) {
+      demoAcc = await ForexAccount.create({
+        user: req.user._id,
+        platform: 'mt5',
+        login: 'DEMO-M5-LIVE',
+        encryptedPassword: '',
+        server: 'RoyalBot-MarketFeed-M5',
+        brokerName: 'Simulateur Marché Réel M5',
+        isDemoSimulator: true,
+        accountName: 'Compte Démo Live M5 ($10,000)',
+        currency: 'USD',
+        balance: 10000,
+        equity: 10000,
+        freeMargin: 10000,
+        leverage: 100,
+        tradeAllowed: true,
+        connectionStatus: 'connected',
+        lastSyncAt: new Date(),
+        isActive: true,
+      });
+    }
+    const out = demoAcc.toObject();
+    delete out.encryptedPassword;
+    res.json({ account: out, message: 'Compte Démo Live M5 ($10,000) prêt gratuitement !' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Reset Demo Simulator balance back to $10,000
+router.post('/accounts/:id/reset-demo', authenticate, async (req, res) => {
+  try {
+    const acc = await ForexAccount.findOne({ _id: req.params.id, user: req.user._id, isDemoSimulator: true });
+    if (!acc) return res.status(404).json({ error: 'Compte Démo introuvable' });
+    acc.balance = 10000;
+    acc.equity = 10000;
+    acc.freeMargin = 10000;
+    acc.lastSyncAt = new Date();
+    await acc.save();
+    const out = acc.toObject();
+    delete out.encryptedPassword;
+    res.json({ account: out, message: 'Solde Démo réinitialisé à $10,000.00 USD.' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Connect / provision an MT4 or MT5 broker account via MetaApi Cloud Bridge (Option A)
+// Requires paid monthly Forex subscription (unless Admin enabled free mode)
 router.post('/accounts/connect', authenticate, async (req, res) => {
   try {
     const settings = await fallbackStore.getSettings().catch(() => ({}));
@@ -313,11 +365,20 @@ router.post('/accounts/connect', authenticate, async (req, res) => {
   }
 });
 
-// Sync live MT4/MT5 account info via MetaApi
+// Sync live MT4/MT5 account info via MetaApi (or return Demo Simulator state)
 router.post('/accounts/:id/sync', authenticate, async (req, res) => {
   try {
     const acc = await ForexAccount.findOne({ _id: req.params.id, user: req.user._id });
     if (!acc) return res.status(404).json({ error: 'Compte broker introuvable' });
+
+    if (acc.isDemoSimulator) {
+      acc.connectionStatus = 'connected';
+      acc.lastSyncAt = new Date();
+      await acc.save();
+      const out = acc.toObject();
+      delete out.encryptedPassword;
+      return res.json({ account: out });
+    }
 
     const synced = await metaApi.syncAccountState(acc.metaApiAccountId, acc.metaApiRegion, { waitMs: 12000 });
     if (synced.region) acc.metaApiRegion = synced.region;
@@ -350,7 +411,9 @@ router.delete('/accounts/:id', authenticate, async (req, res) => {
     const acc = await ForexAccount.findOne({ _id: req.params.id, user: req.user._id });
     if (!acc) return res.status(404).json({ error: 'Compte introuvable' });
     await ForexSession.updateMany({ user: req.user._id, account: acc._id, status: 'running' }, { status: 'stopped' });
-    await metaApi.removeAccount(acc.metaApiAccountId).catch(() => {});
+    if (!acc.isDemoSimulator && acc.metaApiAccountId) {
+      await metaApi.removeAccount(acc.metaApiAccountId).catch(() => {});
+    }
     await ForexAccount.deleteOne({ _id: acc._id });
     res.json({ success: true });
   } catch (err) {
@@ -362,7 +425,7 @@ router.delete('/accounts/:id', authenticate, async (req, res) => {
 router.get('/sessions', authenticate, async (req, res) => {
   try {
     const sessions = await ForexSession.find({ user: req.user._id })
-      .populate('account', 'platform login server balance equity currency connectionStatus')
+      .populate('account', 'platform login server balance equity currency connectionStatus isDemoSimulator')
       .sort({ createdAt: -1 })
       .limit(25)
       .lean();
@@ -373,23 +436,28 @@ router.get('/sessions', authenticate, async (req, res) => {
 });
 
 // Start a Forex M5 scalping robot session
+// Free on Demo Simulator account; requires subscription on real/external MT4/MT5 broker accounts
 router.post('/sessions/start', authenticate, async (req, res) => {
   try {
-    const settings = await fallbackStore.getSettings().catch(() => ({}));
-    const freshUser = await User.findById(req.user._id).lean().catch(() => req.user);
-    if (!hasForexRobotAccess(freshUser, settings)) {
-      return res.status(403).json({
-        error: 'Abonnement mensuel Robots Forex requis pour lancer ce robot.',
-        code: 'FOREX_SUBSCRIPTION_REQUIRED',
-      });
-    }
-
     const { robotId, accountId, symbol = 'EURUSD', lotSize = 0.01, maxTradesPerDay = 8, slPips = 18, tpPips = 7 } = req.body;
     const robot = await ForexRobot.findOne({ _id: robotId, isActive: true });
     if (!robot) return res.status(404).json({ error: 'Robot Forex introuvable' });
 
     const account = await ForexAccount.findOne({ _id: accountId, user: req.user._id, isActive: true });
-    if (!account || !account.metaApiAccountId) {
+    if (!account) {
+      return res.status(400).json({ error: 'Veuillez sélectionner un compte Démo Live gratuit ou connecter votre broker MT4/MT5.' });
+    }
+
+    const settings = await fallbackStore.getSettings().catch(() => ({}));
+    const freshUser = await User.findById(req.user._id).lean().catch(() => req.user);
+    if (!account.isDemoSimulator && !hasForexRobotAccess(freshUser, settings)) {
+      return res.status(403).json({
+        error: 'Abonnement mensuel Robots Forex requis pour exécuter sur un broker MT4/MT5 réel. Vous pouvez tester gratuitement sur le Compte Démo Live.',
+        code: 'FOREX_SUBSCRIPTION_REQUIRED',
+      });
+    }
+
+    if (!account.isDemoSimulator && !account.metaApiAccountId) {
       return res.status(400).json({ error: 'Veuillez d\'abord connecter votre compte MT4/MT5 via MetaApi.' });
     }
     if (account.tradeAllowed === false) {
@@ -420,11 +488,14 @@ router.post('/sessions/start', authenticate, async (req, res) => {
       logs: [{
         ts: new Date(),
         level: 'info',
-        message: `Démarrage M5 Scalping | ${cleanSymbol} | Lot ${cleanLot} | SL ${cleanSl}p | TP ${cleanTp}p | Max ${cleanMaxTrades}/jour`,
+        message: `Démarrage M5 Scalping ${account.isDemoSimulator ? '[DÉMO LIVE GRATUIT]' : '[BROKER MT4/MT5]'} | ${cleanSymbol} | Lot ${cleanLot} | SL ${cleanSl}p | TP ${cleanTp}p | Max ${cleanMaxTrades}/jour`,
       }],
     });
 
-    res.json({ session, message: `${robot.name} démarré en M5 sur ${cleanSymbol} !` });
+    // Lancer une évaluation initiale immédiate en arrière-plan pour afficher l'analyse M5 du marché réel
+    setTimeout(() => { forexEngine.tickSessionById(session._id).catch(() => {}); }, 200);
+
+    res.json({ session, message: `${robot.name} démarré en M5 sur ${cleanSymbol}${account.isDemoSimulator ? ' (Démo Live Gratuit)' : ''} !` });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -444,7 +515,7 @@ router.post('/sessions/:id/stop', authenticate, async (req, res) => {
   }
 });
 
-// Close a live open position via MetaApi
+// Close a live open position (Demo Simulator or MetaApi)
 router.post('/sessions/:id/close-position/:ticket', authenticate, async (req, res) => {
   try {
     const session = await ForexSession.findOne({ _id: req.params.id, user: req.user._id });
@@ -452,8 +523,30 @@ router.post('/sessions/:id/close-position/:ticket', authenticate, async (req, re
     const account = await ForexAccount.findById(session.account);
     if (!account) return res.status(404).json({ error: 'Compte introuvable' });
 
-    await metaApi.closePosition(account.metaApiAccountId, account.metaApiRegion, req.params.ticket);
     const tr = session.trades.find((t) => String(t.ticket) === String(req.params.ticket));
+    if (account.isDemoSimulator) {
+      if (tr && tr.status === 'open') {
+        const bars = await candleProvider.getCandles(session.symbol, '5m', { count: 10 }).catch(() => []);
+        const closePx = Number(bars[bars.length - 1]?.close || tr.entryPrice);
+        const pnl = forexEngine.constructor.calcUsdPnl
+          ? forexEngine.constructor.calcUsdPnl(session.symbol, tr.side, tr.entryPrice, closePx, tr.lotSize)
+          : require('../services/ForexRobotEngine').calcUsdPnl(session.symbol, tr.side, tr.entryPrice, closePx, tr.lotSize);
+        tr.closePrice = closePx;
+        tr.pnl = pnl;
+        tr.status = pnl >= 0 ? 'won' : 'lost';
+        tr.closedAt = new Date();
+        if (pnl >= 0) session.wins += 1; else session.losses += 1;
+        session.netPnl = +(Number(session.netPnl || 0) + pnl).toFixed(2);
+        account.balance = +(Number(account.balance || 0) + pnl).toFixed(2);
+        account.equity = account.balance;
+        await account.save();
+      }
+      session.logs.unshift({ ts: new Date(), level: 'info', message: `[DÉMO LIVE] Position #${req.params.ticket} clôturée manuellement.` });
+      await session.save();
+      return res.json({ session });
+    }
+
+    await metaApi.closePosition(account.metaApiAccountId, account.metaApiRegion, req.params.ticket);
     if (tr) {
       tr.status = 'closed';
       tr.closedAt = new Date();

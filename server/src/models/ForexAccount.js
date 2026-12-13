@@ -4,9 +4,10 @@ const forexAccountSchema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   platform: { type: String, enum: ['mt4', 'mt5'], required: true, default: 'mt5' },
   login: { type: String, required: true, trim: true },
-  encryptedPassword: { type: String, required: true },
+  encryptedPassword: { type: String, required: false, default: '' },
   server: { type: String, required: true, trim: true },
   brokerName: { type: String, default: '', trim: true },
+  isDemoSimulator: { type: Boolean, default: false, index: true },
 
   // MetaApi Cloud Bridge
   metaApiAccountId: { type: String, default: '', index: true },

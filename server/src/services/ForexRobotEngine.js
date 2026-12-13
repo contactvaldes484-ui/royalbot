@@ -226,6 +226,35 @@ function priceDigits(sym) {
   return 5;
 }
 
+function demoSpreadPips(sym) {
+  const s = String(sym || '').toUpperCase();
+  if (s === 'EURUSD') return 0.7;
+  if (s === 'USDJPY') return 0.9;
+  if (s === 'GBPUSD' || s === 'AUDUSD' || s === 'USDCAD' || s === 'USDCHF') return 1.0;
+  if (s === 'EURJPY') return 1.4;
+  if (s === 'GBPJPY') return 1.8;
+  if (s === 'XAUUSD') return 2.5;
+  return 1.2;
+}
+
+function calcUsdPnl(sym, side, entryPrice, exitPrice, lotSize) {
+  const s = String(sym || '').toUpperCase();
+  const pip = pipSize(s);
+  const diffPips = side === 'BUY'
+    ? (Number(exitPrice) - Number(entryPrice)) / pip
+    : (Number(entryPrice) - Number(exitPrice)) / pip;
+  const px = Number(exitPrice) || Number(entryPrice) || 1;
+  let usdPerPipPerLot = 10;
+  if (s.endsWith('JPY')) {
+    usdPerPipPerLot = (0.01 / px) * 100000;
+  } else if (s.startsWith('USD') && !s.endsWith('USD')) {
+    usdPerPipPerLot = (0.0001 / px) * 100000;
+  } else if (s === 'XAUUSD') {
+    usdPerPipPerLot = 10; // 100 oz * 0.1 pip
+  }
+  return +(diffPips * usdPerPipPerLot * Number(lotSize || 0.01)).toFixed(2);
+}
+
 function utcHour(ts) { return new Date(ts * 1000).getUTCHours(); }
 
 class ForexRobotEngine {
@@ -384,164 +413,289 @@ class ForexRobotEngine {
     if (session.logs.length > 60) session.logs = session.logs.slice(0, 60);
   }
 
+  async tickSessionById(sessionId) {
+    if (!fallbackStore.isDbConnected()) return;
+    const session = await ForexSession.findById(sessionId).catch(() => null);
+    if (!session || session.status !== 'running') return;
+    await this._processSession(session);
+  }
+
+  async _processSession(session) {
+    try {
+      const account = await ForexAccount.findById(session.account);
+      if (!account || (!account.isDemoSimulator && !account.metaApiAccountId)) {
+        session.status = 'error';
+        session.lastError = 'Compte broker MT4/MT5 introuvable.';
+        this._pushLog(session, 'error', session.lastError);
+        await session.save();
+        return;
+      }
+
+      // Reset daily counter at UTC day change
+      const today = new Date().toISOString().slice(0, 10);
+      if (session.lastTradeDate !== today) {
+        session.tradesToday = 0;
+        session.lastTradeDate = today;
+      }
+
+      const pip = pipSize(session.symbol);
+      const digits = priceDigits(session.symbol);
+
+      // ── MODE DÉMO SIMULATEUR LIVE (100 % GRATUIT, SANS METAAPI) ─────────────
+      if (account.isDemoSimulator) {
+        const bars = await candleProvider.getCandles(session.symbol, '5m', { count: 300 });
+        const latestBar = bars[bars.length - 1];
+        const latestClosedBar = bars[bars.length - 2];
+        if (!latestBar || !latestClosedBar) return;
+
+        const livePrice = Number(latestBar.close);
+        const spreadPips = demoSpreadPips(session.symbol);
+        const spread = spreadPips * pip;
+        let floatingPnl = 0;
+
+        for (const tr of session.trades) {
+          if (tr.status !== 'open') continue;
+          const tpDist = Number(session.tpPips || 8) * pip;
+          let closedPrice = null;
+
+          if (tr.side === 'BUY') {
+            if (latestBar.low <= tr.sl) closedPrice = tr.sl;
+            else if (latestBar.high >= tr.tp) closedPrice = tr.tp;
+            else if (latestBar.high >= tr.entryPrice + tpDist * 0.55 && !session.beMovedTickets.includes(String(tr.ticket))) {
+              const be = Number((tr.entryPrice + 0.5 * pip).toFixed(digits));
+              if (be > tr.sl) {
+                tr.sl = be;
+                session.beMovedTickets.push(String(tr.ticket));
+                this._pushLog(session, 'info', `[DÉMO LIVE] Break-Even activé sur #${tr.ticket} à ${be}`);
+              }
+            }
+          } else {
+            if (latestBar.high >= tr.sl) closedPrice = tr.sl;
+            else if (latestBar.low <= tr.tp) closedPrice = tr.tp;
+            else if (latestBar.low <= tr.entryPrice - tpDist * 0.55 && !session.beMovedTickets.includes(String(tr.ticket))) {
+              const be = Number((tr.entryPrice - 0.5 * pip).toFixed(digits));
+              if (be < tr.sl) {
+                tr.sl = be;
+                session.beMovedTickets.push(String(tr.ticket));
+                this._pushLog(session, 'info', `[DÉMO LIVE] Break-Even activé sur #${tr.ticket} à ${be}`);
+              }
+            }
+          }
+
+          if (closedPrice !== null) {
+            const pnl = calcUsdPnl(session.symbol, tr.side, tr.entryPrice, closedPrice, tr.lotSize);
+            tr.closePrice = Number(Number(closedPrice).toFixed(digits));
+            tr.pnl = pnl;
+            tr.status = pnl >= 0 ? 'won' : 'lost';
+            tr.closedAt = new Date();
+            if (pnl >= 0) session.wins += 1; else session.losses += 1;
+            session.netPnl = +(Number(session.netPnl || 0) + pnl).toFixed(2);
+            account.balance = +(Number(account.balance || 0) + pnl).toFixed(2);
+            this._pushLog(
+              session,
+              'trade',
+              `[DÉMO LIVE] Position #${tr.ticket} clôturée (${tr.status.toUpperCase()}) à ${tr.closePrice} | PnL: ${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}`
+            );
+          } else {
+            floatingPnl += calcUsdPnl(session.symbol, tr.side, tr.entryPrice, livePrice, tr.lotSize);
+          }
+        }
+
+        account.equity = +(Number(account.balance || 0) + floatingPnl).toFixed(2);
+        account.connectionStatus = 'connected';
+        account.lastSyncAt = new Date();
+        await account.save();
+
+        const hasOpenDemo = session.trades.some((t) => t.status === 'open');
+        if (hasOpenDemo) {
+          session.lastCheckAt = new Date();
+          await session.save();
+          return;
+        }
+        if (session.tradesToday >= session.maxTradesPerDay) {
+          session.lastSignal = `Limite journalière atteinte (${session.tradesToday}/${session.maxTradesPerDay})`;
+          session.lastCheckAt = new Date();
+          await session.save();
+          return;
+        }
+
+        const prevBarTs = this.lastProcessedBar.get(String(session._id));
+        if (prevBarTs === latestClosedBar.t) {
+          session.lastCheckAt = new Date();
+          await session.save();
+          return;
+        }
+        this.lastProcessedBar.set(String(session._id), latestClosedBar.t);
+
+        const robot = session.robot ? await ForexRobot.findById(session.robot).lean().catch(() => null) : null;
+        const evalRes = this.evaluateM5Signal(robot || { strategyKey: 'macro_dip_m5' }, bars);
+        session.lastSignal = `[Démo M5 · ${session.symbol} @ ${livePrice.toFixed(digits)}] ${evalRes.reason}`;
+        session.lastCheckAt = new Date();
+
+        if (evalRes.signal) {
+          const entry = Number((evalRes.signal === 'BUY' ? livePrice + spread * 0.5 : livePrice - spread * 0.5).toFixed(digits));
+          const slDist = Number(session.slPips || 18) * pip;
+          const tpDist = Number(session.tpPips || 8) * pip;
+          const sl = Number((evalRes.signal === 'BUY' ? entry - slDist : entry + slDist).toFixed(digits));
+          const tp = Number((evalRes.signal === 'BUY' ? entry + tpDist : entry - tpDist).toFixed(digits));
+          const ticket = `DEMO_${Date.now().toString().slice(-7)}`;
+
+          session.tradesToday += 1;
+          session.totalTrades += 1;
+          session.trades.unshift({
+            ticket,
+            side: evalRes.signal,
+            symbol: session.symbol,
+            lotSize: session.lotSize,
+            entryPrice: entry,
+            sl,
+            tp,
+            status: 'open',
+            signalReason: evalRes.reason,
+            openedAt: new Date(),
+          });
+          if (session.trades.length > 100) session.trades = session.trades.slice(0, 100);
+          this._pushLog(session, 'trade', `[DÉMO LIVE] ${evalRes.signal} ${session.lotSize} ${session.symbol} @ ${entry} | SL ${sl} | TP ${tp} (#${ticket})`);
+        }
+        await session.save();
+        return;
+      }
+
+      // ── MODE BROKER RÉEL / EXTERNE MT4 & MT5 VIA METAAPI ────────────────────
+      let openPositions = [];
+      try {
+        openPositions = await metaApi.getPositions(account.metaApiAccountId, account.metaApiRegion);
+      } catch (e) {
+        session.lastError = `Sync MetaApi : ${e.message}`;
+        session.lastCheckAt = new Date();
+        await session.save();
+        return;
+      }
+
+      const liveById = new Map((Array.isArray(openPositions) ? openPositions : []).map((p) => [String(p.id), p]));
+      for (const tr of session.trades) {
+        if (tr.status !== 'open' || !tr.ticket) continue;
+        const live = liveById.get(String(tr.ticket));
+        if (live) {
+          const tpDist = Number(session.tpPips || 8) * pip;
+          const profitMove = tr.side === 'BUY'
+            ? Number(live.currentPrice || 0) - tr.entryPrice
+            : tr.entryPrice - Number(live.currentPrice || 0);
+          if (profitMove >= tpDist * 0.55 && !session.beMovedTickets.includes(String(tr.ticket))) {
+            const bePrice = Number(
+              (tr.side === 'BUY' ? tr.entryPrice + 0.5 * pip : tr.entryPrice - 0.5 * pip).toFixed(digits)
+            );
+            try {
+              await metaApi.modifyPositionSlTp(account.metaApiAccountId, account.metaApiRegion, tr.ticket, {
+                stopLoss: bePrice,
+                takeProfit: tr.tp,
+              });
+              tr.sl = bePrice;
+              session.beMovedTickets.push(String(tr.ticket));
+              this._pushLog(session, 'info', `Break-Even activé sur #${tr.ticket} à ${bePrice}`);
+            } catch (_) {}
+          }
+        } else {
+          tr.status = 'closed';
+          tr.closedAt = new Date();
+        }
+      }
+
+      try {
+        const accInfo = await metaApi.getAccountInformation(account.metaApiAccountId, account.metaApiRegion);
+        if (accInfo) {
+          account.balance = Number(accInfo.balance ?? account.balance);
+          account.equity = Number(accInfo.equity ?? account.equity);
+          account.freeMargin = Number(accInfo.freeMargin ?? account.freeMargin);
+          account.connectionStatus = 'connected';
+          account.lastSyncAt = new Date();
+          await account.save();
+        }
+      } catch (_) {}
+
+      const hasOpenSessionTrade = session.trades.some(
+        (t) => t.status === 'open' && liveById.has(String(t.ticket))
+      );
+      if (hasOpenSessionTrade) {
+        session.lastCheckAt = new Date();
+        await session.save();
+        return;
+      }
+      if (session.tradesToday >= session.maxTradesPerDay) {
+        session.lastSignal = `Limite journalière atteinte (${session.tradesToday}/${session.maxTradesPerDay})`;
+        session.lastCheckAt = new Date();
+        await session.save();
+        return;
+      }
+
+      const bars = await candleProvider.getCandles(session.symbol, '5m', { count: 300 });
+      const latestClosedBar = bars[bars.length - 2];
+      if (!latestClosedBar) return;
+      const prevBarTs = this.lastProcessedBar.get(String(session._id));
+      if (prevBarTs === latestClosedBar.t) {
+        session.lastCheckAt = new Date();
+        await session.save();
+        return;
+      }
+      this.lastProcessedBar.set(String(session._id), latestClosedBar.t);
+
+      const robot = session.robot ? await ForexRobot.findById(session.robot).lean().catch(() => null) : null;
+      const evalRes = this.evaluateM5Signal(robot || { strategyKey: 'macro_dip_m5' }, bars);
+      session.lastSignal = evalRes.reason;
+      session.lastCheckAt = new Date();
+
+      if (evalRes.signal) {
+        const px = await metaApi.getSymbolPrice(account.metaApiAccountId, account.metaApiRegion, session.symbol);
+        const entry = evalRes.signal === 'BUY' ? Number(px.ask || latestClosedBar.close) : Number(px.bid || latestClosedBar.close);
+        const slDist = Number(session.slPips || 18) * pip;
+        const tpDist = Number(session.tpPips || 8) * pip;
+        const sl = Number((evalRes.signal === 'BUY' ? entry - slDist : entry + slDist).toFixed(digits));
+        const tp = Number((evalRes.signal === 'BUY' ? entry + tpDist : entry - tpDist).toFixed(digits));
+
+        const orderRes = await metaApi.placeMarketOrder(account.metaApiAccountId, account.metaApiRegion, {
+          symbol: session.symbol,
+          side: evalRes.signal,
+          volume: session.lotSize,
+          stopLoss: sl,
+          takeProfit: tp,
+          comment: `RB_${session.robotSlug}`.slice(0, 28),
+        });
+
+        const ticket = String(orderRes?.positionId || orderRes?.orderId || Date.now());
+        session.tradesToday += 1;
+        session.totalTrades += 1;
+        session.trades.unshift({
+          ticket,
+          side: evalRes.signal,
+          symbol: session.symbol,
+          lotSize: session.lotSize,
+          entryPrice: entry,
+          sl,
+          tp,
+          status: 'open',
+          signalReason: evalRes.reason,
+          openedAt: new Date(),
+        });
+        if (session.trades.length > 100) session.trades = session.trades.slice(0, 100);
+        this._pushLog(session, 'trade', `${evalRes.signal} ${session.lotSize} ${session.symbol} @ ${entry} | SL ${sl} | TP ${tp} (#${ticket})`);
+      }
+      await session.save();
+    } catch (err) {
+      session.lastError = err.message;
+      session.lastCheckAt = new Date();
+      this._pushLog(session, 'error', err.message);
+      await session.save().catch(() => {});
+    }
+  }
+
   async tick() {
     if (this.tickBusy || !fallbackStore.isDbConnected()) return;
     this.tickBusy = true;
     try {
       const sessions = await ForexSession.find({ status: 'running' }).limit(50);
       if (!sessions.length) return;
-
       for (const session of sessions) {
-        try {
-          const account = await ForexAccount.findById(session.account);
-          if (!account || !account.metaApiAccountId) {
-            session.status = 'error';
-            session.lastError = 'Compte broker MT4/MT5 MetaApi introuvable.';
-            this._pushLog(session, 'error', session.lastError);
-            await session.save();
-            continue;
-          }
-
-          // Reset daily counter at UTC day change
-          const today = new Date().toISOString().slice(0, 10);
-          if (session.lastTradeDate !== today) {
-            session.tradesToday = 0;
-            session.lastTradeDate = today;
-          }
-
-          // Sync open positions & apply Break-Even protection
-          const pip = pipSize(session.symbol);
-          const digits = priceDigits(session.symbol);
-          let openPositions = [];
-          try {
-            openPositions = await metaApi.getPositions(account.metaApiAccountId, account.metaApiRegion);
-          } catch (e) {
-            session.lastError = `Sync MetaApi : ${e.message}`;
-            session.lastCheckAt = new Date();
-            await session.save();
-            continue;
-          }
-
-          // Match our open recorded trades against live MetaApi positions
-          const liveById = new Map((Array.isArray(openPositions) ? openPositions : []).map((p) => [String(p.id), p]));
-          for (const tr of session.trades) {
-            if (tr.status !== 'open' || !tr.ticket) continue;
-            const live = liveById.get(String(tr.ticket));
-            if (live) {
-              // Break-even check at 55% of TP distance
-              const tpDist = Number(session.tpPips || 8) * pip;
-              const profitMove = tr.side === 'BUY'
-                ? Number(live.currentPrice || 0) - tr.entryPrice
-                : tr.entryPrice - Number(live.currentPrice || 0);
-              if (profitMove >= tpDist * 0.55 && !session.beMovedTickets.includes(String(tr.ticket))) {
-                const bePrice = Number(
-                  (tr.side === 'BUY' ? tr.entryPrice + 0.5 * pip : tr.entryPrice - 0.5 * pip).toFixed(digits)
-                );
-                try {
-                  await metaApi.modifyPositionSlTp(account.metaApiAccountId, account.metaApiRegion, tr.ticket, {
-                    stopLoss: bePrice,
-                    takeProfit: tr.tp,
-                  });
-                  tr.sl = bePrice;
-                  session.beMovedTickets.push(String(tr.ticket));
-                  this._pushLog(session, 'info', `Break-Even activé sur #${tr.ticket} à ${bePrice}`);
-                } catch (_) {}
-              }
-            } else {
-              // Position closed on broker (SL or TP hit)
-              tr.status = 'closed';
-              tr.closedAt = new Date();
-            }
-          }
-
-          // Refresh account balance/equity snapshot
-          try {
-            const accInfo = await metaApi.getAccountInformation(account.metaApiAccountId, account.metaApiRegion);
-            if (accInfo) {
-              account.balance = Number(accInfo.balance ?? account.balance);
-              account.equity = Number(accInfo.equity ?? account.equity);
-              account.freeMargin = Number(accInfo.freeMargin ?? account.freeMargin);
-              account.connectionStatus = 'connected';
-              account.lastSyncAt = new Date();
-              await account.save();
-            }
-          } catch (_) {}
-
-          // Skip opening a new trade if maxTradesPerDay reached or a trade for this session is already open
-          const hasOpenSessionTrade = session.trades.some(
-            (t) => t.status === 'open' && liveById.has(String(t.ticket))
-          );
-          if (hasOpenSessionTrade) {
-            session.lastCheckAt = new Date();
-            await session.save();
-            continue;
-          }
-          if (session.tradesToday >= session.maxTradesPerDay) {
-            session.lastSignal = `Limite journalière atteinte (${session.tradesToday}/${session.maxTradesPerDay})`;
-            session.lastCheckAt = new Date();
-            await session.save();
-            continue;
-          }
-
-          // Fetch M5 candles strictly in 5m timeframe
-          const bars = await candleProvider.getCandles(session.symbol, '5m', { count: 300 });
-          const latestClosedBar = bars[bars.length - 2];
-          if (!latestClosedBar) continue;
-          const prevBarTs = this.lastProcessedBar.get(String(session._id));
-          if (prevBarTs === latestClosedBar.t) {
-            session.lastCheckAt = new Date();
-            await session.save();
-            continue;
-          }
-          this.lastProcessedBar.set(String(session._id), latestClosedBar.t);
-
-          const robot = session.robot ? await ForexRobot.findById(session.robot).lean().catch(() => null) : null;
-          const evalRes = this.evaluateM5Signal(robot || { strategyKey: 'macro_dip_m5' }, bars);
-          session.lastSignal = evalRes.reason;
-          session.lastCheckAt = new Date();
-
-          if (evalRes.signal) {
-            const px = await metaApi.getSymbolPrice(account.metaApiAccountId, account.metaApiRegion, session.symbol);
-            const entry = evalRes.signal === 'BUY' ? Number(px.ask || latestClosedBar.close) : Number(px.bid || latestClosedBar.close);
-            const slDist = Number(session.slPips || 18) * pip;
-            const tpDist = Number(session.tpPips || 8) * pip;
-            const sl = Number((evalRes.signal === 'BUY' ? entry - slDist : entry + slDist).toFixed(digits));
-            const tp = Number((evalRes.signal === 'BUY' ? entry + tpDist : entry - tpDist).toFixed(digits));
-
-            const orderRes = await metaApi.placeMarketOrder(account.metaApiAccountId, account.metaApiRegion, {
-              symbol: session.symbol,
-              side: evalRes.signal,
-              volume: session.lotSize,
-              stopLoss: sl,
-              takeProfit: tp,
-              comment: `RB_${session.robotSlug}`.slice(0, 28),
-            });
-
-            const ticket = String(orderRes?.positionId || orderRes?.orderId || Date.now());
-            session.tradesToday += 1;
-            session.totalTrades += 1;
-            session.trades.unshift({
-              ticket,
-              side: evalRes.signal,
-              symbol: session.symbol,
-              lotSize: session.lotSize,
-              entryPrice: entry,
-              sl,
-              tp,
-              status: 'open',
-              signalReason: evalRes.reason,
-              openedAt: new Date(),
-            });
-            if (session.trades.length > 100) session.trades = session.trades.slice(0, 100);
-            this._pushLog(session, 'trade', `${evalRes.signal} ${session.lotSize} ${session.symbol} @ ${entry} | SL ${sl} | TP ${tp} (#${ticket})`);
-          }
-          await session.save();
-        } catch (err) {
-          session.lastError = err.message;
-          session.lastCheckAt = new Date();
-          this._pushLog(session, 'error', err.message);
-          await session.save().catch(() => {});
-        }
+        await this._processSession(session);
       }
     } finally {
       this.tickBusy = false;
@@ -558,3 +712,4 @@ class ForexRobotEngine {
 
 module.exports = new ForexRobotEngine();
 module.exports.BUILTIN_FOREX_ROBOTS = BUILTIN_FOREX_ROBOTS;
+module.exports.calcUsdPnl = calcUsdPnl;

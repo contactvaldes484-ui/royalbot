@@ -22,10 +22,11 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
   const [loading, setLoading] = useState(true)
   const [msg, setMsg] = useState(null)
 
-  // Connect MT4/MT5 MetaApi form
+  // Connect MT4/MT5 MetaApi form & Demo Simulator
   const [showConnectForm, setShowConnectForm] = useState(false)
   const [connForm, setConnForm] = useState({ platform: 'mt5', login: '', password: '', server: '', brokerName: '' })
   const [connecting, setConnecting] = useState(false)
+  const [creatingDemo, setCreatingDemo] = useState(false)
   const [syncingId, setSyncingId] = useState(null)
 
   // Monthly Subscription modal (iKeePay Mobile Money)
@@ -108,6 +109,7 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
         setMsg({ type: 'info', text: data.message || 'Confirmez le paiement sur votre téléphone.' })
       }
     } catch (err) {
+      if (err.response?.data?.code === 'FOREX_SUBSCRIPTION_REQUIRED') setShowPayModal(true)
       setMsg({ type: 'error', text: err.response?.data?.error || err.message })
     } finally {
       setPaying(false)
@@ -142,6 +144,7 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
       await forexRobotsAPI.syncAccount(id)
       await loadAll()
     } catch (err) {
+      if (err.response?.data?.code === 'FOREX_SUBSCRIPTION_REQUIRED') setShowPayModal(true)
       setMsg({ type: 'error', text: err.response?.data?.error || err.message })
     } finally {
       setSyncingId(null)
@@ -158,14 +161,49 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
     }
   }
 
-  const openLaunch = (robot) => {
-    if (!subInfo.hasAccess) {
-      setShowPayModal(true)
-      return
+  const handleActivateDemo = async (robotToOpenAfter = null) => {
+    setCreatingDemo(true)
+    setMsg(null)
+    try {
+      const { data } = await forexRobotsAPI.createDemoAccount()
+      setMsg({ type: 'success', text: data.message || 'Compte Démo Live M5 ($10,000) prêt gratuitement !' })
+      await loadAll()
+      if (robotToOpenAfter && data.account?._id) {
+        setLaunchRobot(robotToOpenAfter)
+        setLaunchCfg({
+          accountId: data.account._id,
+          symbol: robotToOpenAfter.defaultPair || 'EURUSD',
+          lotSize: robotToOpenAfter.defaultLot || 0.01,
+          maxTradesPerDay: robotToOpenAfter.defaultMaxTradesPerDay || 8,
+          slPips: robotToOpenAfter.defaultSlPips || 18,
+          tpPips: robotToOpenAfter.defaultTpPips || 7,
+        })
+      }
+    } catch (err) {
+      if (err.response?.data?.code === 'FOREX_SUBSCRIPTION_REQUIRED') setShowPayModal(true)
+      setMsg({ type: 'error', text: err.response?.data?.error || err.message })
+    } finally {
+      setCreatingDemo(false)
     }
+  }
+
+  const handleResetDemo = async (id) => {
+    setSyncingId(id)
+    try {
+      const { data } = await forexRobotsAPI.resetDemoAccount(id)
+      setMsg({ type: 'success', text: data.message || 'Solde Démo réinitialisé à $10,000.' })
+      await loadAll()
+    } catch (err) {
+      if (err.response?.data?.code === 'FOREX_SUBSCRIPTION_REQUIRED') setShowPayModal(true)
+      setMsg({ type: 'error', text: err.response?.data?.error || err.message })
+    } finally {
+      setSyncingId(null)
+    }
+  }
+
+  const openLaunch = async (robot) => {
     if (!accounts.length) {
-      setShowConnectForm(true)
-      setMsg({ type: 'info', text: 'Connectez d\'abord votre compte broker MT4 ou MT5 via MetaApi ci-dessous.' })
+      await handleActivateDemo(robot)
       return
     }
     setLaunchRobot(robot)
@@ -198,6 +236,7 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
       setLaunchRobot(null)
       await loadAll()
     } catch (err) {
+      if (err.response?.data?.code === 'FOREX_SUBSCRIPTION_REQUIRED') setShowPayModal(true)
       setMsg({ type: 'error', text: err.response?.data?.error || err.message })
     } finally {
       setStarting(false)
@@ -248,40 +287,46 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
         </div>
       )}
 
-      {/* ── ABONNEMENT MENSUEL / MODE GRATUIT BANNER ── */}
-      <Card className={`border ${subInfo.hasAccess ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-amber-500/40 bg-amber-500/5'}`}>
-        <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* ── MODE DÉMO GRATUIT & CONNEXION BROKER MT4/MT5 (ABONNEMENT) ── */}
+      <Card className="border border-cyan-500/40 bg-gradient-to-r from-cyan-500/10 via-background to-emerald-500/5">
+        <CardContent className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              {subInfo.hasAccess ? <Unlock className="h-4 w-4 text-emerald-400" /> : <Lock className="h-4 w-4 text-amber-400" />}
+            <div className="flex items-center gap-2 flex-wrap">
+              <Unlock className="h-4 w-4 text-emerald-400" />
               <h3 className="font-bold text-sm">
-                {subInfo.isFree
-                  ? 'Robots Forex Scalping M5 — Accès Gratuit Activé'
-                  : subInfo.hasAccess
-                    ? 'Abonnement Mensuel Robots Forex M5 — Actif'
-                    : `Accès Robots Forex MT4/MT5 — ${Number(subInfo.monthlyPriceXaf || 15000).toLocaleString()} XAF / mois`}
+                Test Démo Live Gratuit ($10 000) &amp; Connexion Broker MT4/MT5
               </h3>
+              <Badge variant="success" className="text-[10px]">Démo 100% Gratuit</Badge>
               <Badge variant={subInfo.hasAccess ? 'success' : 'secondary'} className="text-[10px]">
-                {subInfo.isFree ? 'Gratuit' : subInfo.hasAccess ? 'Actif' : 'Payant'}
+                {subInfo.isFree
+                  ? 'Broker Réel : Gratuit'
+                  : subInfo.hasAccess
+                    ? 'Broker Réel : Abonnement Actif'
+                    : `Broker Réel : ${Number(subInfo.monthlyPriceXaf || 15000).toLocaleString()} XAF/mois`}
               </Badge>
             </div>
             <p className="text-xs text-muted-foreground">
               {subInfo.hasAccess
-                ? `Connectez votre broker MT4 ou MT5 via Cloud Bridge MetaApi (sans PC allumé) et lancez nos 4 robots M5 vérifiés ≥ 80% de réussite.${subInfo.endDate && !subInfo.isFree ? ` Valide jusqu'au ${new Date(subInfo.endDate).toLocaleDateString('fr-FR')}.` : ''}`
-                : 'Souscrivez l\'abonnement mensuel pour connecter votre compte broker MT4/MT5 via MetaApi Cloud et exécuter automatiquement nos robots scalping M5.'}
+                ? `Testez librement nos 4 robots M5 (≥ 80% win rate) en Démo Live sur les vraies cotations du marché, ou connectez votre vrai broker MT4/MT5 via MetaApi.${subInfo.endDate && !subInfo.isFree ? ` Abonnement actif jusqu'au ${new Date(subInfo.endDate).toLocaleDateString('fr-FR')}.` : ''}`
+                : 'Testez gratuitement nos 4 robots M5 sur les vraies bougies du marché avec un Compte Démo Live ($10 000). L\'abonnement mensuel s\'applique uniquement si vous connectez votre propre broker MT4/MT5 réel.'}
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {!subInfo.hasAccess && (
-              <Button variant="gradient" size="sm" onClick={() => setShowPayModal(true)} className="text-xs font-bold">
-                <CreditCard className="h-3.5 w-3.5 mr-1.5" />
-                Payer {Number(subInfo.monthlyPriceXaf || 15000).toLocaleString()} XAF / mois
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {!accounts.some(a => a.isDemoSimulator) && (
+              <Button size="sm" variant="gradient" onClick={() => handleActivateDemo(null)} disabled={creatingDemo} className="text-xs font-bold">
+                {creatingDemo ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : <Play className="h-3.5 w-3.5 mr-1.5" />}
+                Activer Compte Démo Live ($10 000)
               </Button>
             )}
-            {subInfo.hasAccess && (
+            {subInfo.hasAccess ? (
               <Button size="sm" variant="outline" onClick={() => setShowConnectForm(v => !v)} className="text-xs border-cyan-500/40 text-cyan-300">
                 <Server className="h-3.5 w-3.5 mr-1.5" />
-                {showConnectForm ? 'Masquer connexion MT4/MT5' : 'Connecter Broker MT4/MT5'}
+                {showConnectForm ? 'Masquer connexion MT4/MT5' : 'Connecter mon Broker MT4/MT5'}
+              </Button>
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => setShowPayModal(true)} className="text-xs border-amber-500/50 text-amber-300">
+                <Lock className="h-3.5 w-3.5 mr-1.5" />
+                Connecter Broker Réel ({Number(subInfo.monthlyPriceXaf || 15000).toLocaleString()} XAF/mois)
               </Button>
             )}
           </div>
@@ -376,8 +421,8 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
                 {accounts.map((acc) => (
                   <div key={acc._id} className="p-3.5 rounded-xl border bg-card/70 flex items-center justify-between gap-3">
                     <div className="space-y-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <Badge className="text-[10px] uppercase">{acc.platform}</Badge>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Badge className="text-[10px] uppercase">{acc.isDemoSimulator ? 'DÉMO LIVE' : acc.platform}</Badge>
                         <span className="font-bold text-xs truncate">#{acc.login} — {acc.server}</span>
                         <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
                           acc.connectionStatus === 'connected' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-300'
@@ -388,10 +433,15 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
                       <div className="text-[11px] text-muted-foreground flex flex-wrap gap-3 font-mono">
                         <span>Balance: <strong className="text-foreground">{Number(acc.balance || 0).toFixed(2)} {acc.currency || 'USD'}</strong></span>
                         <span>Equity: <strong className="text-emerald-400">{Number(acc.equity || 0).toFixed(2)} {acc.currency || 'USD'}</strong></span>
-                        <span>{acc.tradeAllowed === false ? '⚠️ Lecture seule' : '✅ Trading autorisé'}</span>
+                        <span>{acc.isDemoSimulator ? '🆓 Marché M5 Réel' : acc.tradeAllowed === false ? '⚠️ Lecture seule' : '✅ Trading autorisé'}</span>
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
+                      {acc.isDemoSimulator && (
+                        <Button size="sm" variant="outline" className="h-7 px-2 text-[10px]" onClick={() => handleResetDemo(acc._id)} disabled={syncingId === acc._id}>
+                          Reset $10k
+                        </Button>
+                      )}
                       <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => handleSync(acc._id)} disabled={syncingId === acc._id}>
                         <RefreshCw className={`h-3 w-3 ${syncingId === acc._id ? 'animate-spin' : ''}`} />
                       </Button>
@@ -472,17 +522,13 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
               <Button
                 onClick={() => openLaunch(r)}
                 className="w-full text-xs font-bold"
-                variant={subInfo.hasAccess ? 'gradient' : 'outline'}
+                variant="gradient"
+                disabled={creatingDemo}
               >
-                {subInfo.hasAccess ? (
-                  <>
-                    <Play className="h-3.5 w-3.5 mr-1.5" /> Configurer Lot, SL/TP, Paire &amp; Lancer (M5)
-                  </>
-                ) : (
-                  <>
-                    <Lock className="h-3.5 w-3.5 mr-1.5" /> Payer l'abonnement ({Number(subInfo.monthlyPriceXaf || 15000).toLocaleString()} XAF/mois) pour lancer
-                  </>
-                )}
+                <Play className="h-3.5 w-3.5 mr-1.5" />
+                {accounts.length > 0
+                  ? 'Configurer Lot, SL/TP, Paire & Lancer (M5)'
+                  : 'Tester gratuitement en Démo Live M5 ($10 000)'}
               </Button>
             </CardContent>
           </Card>
@@ -506,8 +552,11 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
                     <span className={`w-2 h-2 rounded-full ${s.status === 'running' ? 'bg-emerald-500 animate-pulse' : 'bg-slate-500'}`} />
                     <span className="font-bold text-xs">{s.robotName}</span>
                     <Badge variant="outline" className="text-[10px] font-mono">{s.symbol} • M5</Badge>
+                    <Badge className={`text-[10px] ${s.account?.isDemoSimulator ? 'bg-cyan-500/20 text-cyan-300' : 'bg-emerald-500/20 text-emerald-300'}`}>
+                      {s.account?.isDemoSimulator ? 'DÉMO LIVE GRATUIT' : 'BROKER MT4/MT5'}
+                    </Badge>
                     <span className="text-[11px] font-mono text-muted-foreground">
-                      Lot {s.lotSize} | SL {s.slPips}p | TP {s.tpPips}p | Trades/jour: {s.tradesToday}/{s.maxTradesPerDay}
+                      Lot {s.lotSize} | SL {s.slPips}p | TP {s.tpPips}p | Trades/j: {s.tradesToday}/{s.maxTradesPerDay} | PnL: <strong className={Number(s.netPnl || 0) >= 0 ? 'text-emerald-400' : 'text-red-400'}>{Number(s.netPnl || 0) >= 0 ? '+' : ''}${Number(s.netPnl || 0).toFixed(2)}</strong>
                     </span>
                   </div>
                   {s.status === 'running' && (
@@ -531,6 +580,7 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
                           <th className="py-1 pr-2">Lot</th>
                           <th className="py-1 pr-2">Entrée</th>
                           <th className="py-1 pr-2">SL / TP</th>
+                          <th className="py-1 pr-2">PnL</th>
                           <th className="py-1 pr-2">Statut</th>
                           <th className="py-1 text-right">Action</th>
                         </tr>
@@ -544,6 +594,9 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
                             <td className="py-1 pr-2">{t.lotSize}</td>
                             <td className="py-1 pr-2">{t.entryPrice}</td>
                             <td className="py-1 pr-2">{t.sl} / {t.tp}</td>
+                            <td className={`py-1 pr-2 font-bold ${Number(t.pnl || 0) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                              {t.status === 'open' ? '—' : `${Number(t.pnl || 0) >= 0 ? '+' : ''}$${Number(t.pnl || 0).toFixed(2)}`}
+                            </td>
                             <td className="py-1 pr-2 uppercase">{t.status}</td>
                             <td className="py-1 text-right">
                               {t.status === 'open' && t.ticket && (
@@ -593,7 +646,7 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
                 >
                   {accounts.map((a) => (
                     <option key={a._id} value={a._id}>
-                      {a.platform.toUpperCase()} #{a.login} ({a.server}) — {Number(a.balance || 0).toFixed(2)} {a.currency}
+                      {a.isDemoSimulator ? '🆓 DÉMO LIVE GRATUIT' : `${a.platform.toUpperCase()} BROKER`} #{a.login} ({a.server}) — {Number(a.balance || 0).toFixed(2)} {a.currency}
                     </option>
                   ))}
                 </select>
