@@ -667,11 +667,38 @@ router.get('/contracts/:contractId/status', authenticate, async (req, res) => {
 });
 
 // ─── 3. Robots Automatiques Deriv ───────────────────────────────────────────
-function normalizeBotForClient(bot) {
+function isDerivAdminUser(user) {
+  if (!user) return false;
+  const email = String(user.email || '').toLowerCase().trim();
+  return email === 'valdeslando15@gmail.com' || email === 'admin@royalbot.pro' || user.role === 'admin' || user.role === 'super_admin';
+}
+
+async function getOptionalUserFromReq(req) {
+  try {
+    const token = req.header('Authorization')?.replace('Bearer ', '') || req.query?.token;
+    if (!token) return null;
+    const decoded = jwt.verify(token, process.env.JWT_SECRET || '1b38d6a0db1247e468332213f2bb0e74f0e55bc2e676701cecbf15543fc45ba8');
+    const user = await fallbackStore.findUserById(decoded.userId);
+    if (!user || user.isActive === false) return null;
+    return user;
+  } catch (_) {
+    return null;
+  }
+}
+
+function normalizeBotForClient(bot, viewerUser = null) {
   const b = typeof bot?.toObject === 'function' ? bot.toObject() : { ...(bot || {}) };
   const name = String(b.name || '');
   const ds = { ...(b.defaultSettings || {}) };
   const pl = { ...(b.parsedLogic || {}) };
+  const viewerId = viewerUser?._id ? String(viewerUser._id) : null;
+  const ownerId = b.createdBy ? String(b.createdBy) : null;
+  const isAdmin = isDerivAdminUser(viewerUser);
+  const isOwner = Boolean(viewerId && ownerId && viewerId === ownerId);
+
+  b.visibility = b.visibility === 'private' ? 'private' : 'template';
+  b.isOwner = isOwner;
+  b.isReadOnly = Boolean(ownerId ? (!isOwner && !isAdmin) : !isAdmin);
 
   if (/intuition.*even/i.test(name)) {
     b.contractType = 'DIGITEVEN';
@@ -716,9 +743,146 @@ function normalizeBotForClient(bot) {
 
 router.get('/bots', async (req, res) => {
   try {
+    const viewerUser = await getOptionalUserFromReq(req);
+    const viewerId = viewerUser?._id ? String(viewerUser._id) : null;
+    const isAdmin = isDerivAdminUser(viewerUser);
+
     const rawBots = await fallbackStore.getDerivBots();
-    const bots = (Array.isArray(rawBots) ? rawBots : []).map(normalizeBotForClient);
+    const visibleBots = (Array.isArray(rawBots) ? rawBots : []).filter((bot) => {
+      const vis = bot?.visibility === 'private' ? 'private' : 'template';
+      if (vis !== 'private') return true;
+      if (isAdmin) return true;
+      if (viewerId && bot?.createdBy && String(bot.createdBy) === viewerId) return true;
+      return false;
+    });
+
+    const bots = visibleBots.map((b) => normalizeBotForClient(b, viewerUser));
     res.json({ bots });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── 3b. Bot Builder Studio (Création / Sauvegarde avec visibilité Private vs Template) ───
+router.post('/builder/bots', authenticate, async (req, res) => {
+  try {
+    const settings = await fallbackStore.getSettings().catch(() => ({}));
+    if (settings?.derivBotBuilderEnabled === false && !isDerivAdminUser(req.user)) {
+      return res.status(403).json({ error: 'Le Bot Builder Studio est actuellement désactivé par l\'administrateur.' });
+    }
+
+    const {
+      name,
+      description = '',
+      visibility = 'private',
+      contractType = 'CALL',
+      symbols = ['R_10'],
+      defaultSettings = {},
+      fileName = '',
+      fileType = 'xml',
+      fileContent = '',
+      parsedLogic = {},
+      winRate = '75-85%',
+      tier = 'all',
+    } = req.body || {};
+
+    const cleanName = String(name || '').trim();
+    if (!cleanName) {
+      return res.status(400).json({ error: 'Le nom du robot est requis.' });
+    }
+
+    const safeVis = visibility === 'template' ? 'template' : 'private';
+    const randSuffix = Math.random().toString(36).slice(2, 6);
+    const slug = `${cleanName}-${Date.now().toString().slice(-5)}-${randSuffix}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+
+    const bot = await fallbackStore.createDerivBot({
+      name: cleanName,
+      slug,
+      description: String(description || ''),
+      visibility: safeVis,
+      createdBy: req.user._id,
+      tier,
+      contractType,
+      symbols: Array.isArray(symbols) && symbols.length > 0 ? symbols : ['R_10'],
+      strategyType: 'bot_builder_custom',
+      defaultSettings: defaultSettings || {},
+      winRate,
+      badge: safeVis === 'private' ? 'Bot Privé' : 'Template Partagé',
+      fileName: fileName || `${slug}.xml`,
+      fileType: fileType || 'xml',
+      fileContent: fileContent || '',
+      parsedLogic: parsedLogic || {},
+      isActive: true,
+    });
+
+    res.status(201).json({ success: true, bot: normalizeBotForClient(bot, req.user) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.put('/builder/bots/:id', authenticate, async (req, res) => {
+  try {
+    const existing = await fallbackStore.findDerivBotById(req.params.id);
+    if (!existing) {
+      return res.status(404).json({ error: 'Robot introuvable.' });
+    }
+
+    const isAdmin = isDerivAdminUser(req.user);
+    const isOwner = Boolean(existing.createdBy && String(existing.createdBy) === String(req.user._id));
+    if (!isAdmin && !isOwner) {
+      return res.status(403).json({
+        error: 'Modification refusée : ce template appartient à un autre utilisateur (vous pouvez uniquement le voir et le faire tourner).',
+      });
+    }
+
+    const updates = {};
+    const body = req.body || {};
+    if (body.name !== undefined) {
+      const cleanName = String(body.name || '').trim();
+      if (!cleanName) return res.status(400).json({ error: 'Le nom du robot ne peut pas être vide.' });
+      updates.name = cleanName;
+    }
+    if (body.description !== undefined) updates.description = String(body.description || '');
+    if (body.visibility !== undefined) {
+      const safeVis = body.visibility === 'template' ? 'template' : 'private';
+      updates.visibility = safeVis;
+      updates.badge = safeVis === 'private' ? 'Bot Privé' : 'Template Partagé';
+    }
+    if (body.contractType !== undefined) updates.contractType = body.contractType;
+    if (Array.isArray(body.symbols) && body.symbols.length > 0) updates.symbols = body.symbols;
+    if (body.defaultSettings !== undefined) updates.defaultSettings = body.defaultSettings;
+    if (body.fileContent !== undefined) updates.fileContent = body.fileContent;
+    if (body.fileName !== undefined) updates.fileName = body.fileName;
+    if (body.fileType !== undefined) updates.fileType = body.fileType;
+    if (body.parsedLogic !== undefined) updates.parsedLogic = body.parsedLogic;
+    if (body.winRate !== undefined) updates.winRate = body.winRate;
+
+    const updated = await fallbackStore.updateDerivBot(req.params.id, updates);
+    res.json({ success: true, bot: normalizeBotForClient(updated, req.user) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/builder/bots/:id', authenticate, async (req, res) => {
+  try {
+    const existing = await fallbackStore.findDerivBotById(req.params.id);
+    if (!existing) {
+      return res.status(404).json({ error: 'Robot introuvable.' });
+    }
+    const isAdmin = isDerivAdminUser(req.user);
+    const isOwner = Boolean(existing.createdBy && String(existing.createdBy) === String(req.user._id));
+    if (!isAdmin && !isOwner) {
+      return res.status(403).json({
+        error: 'Suppression refusée : seul le créateur ou un administrateur peut supprimer ce robot.',
+      });
+    }
+    await fallbackStore.deleteDerivBot(req.params.id);
+    res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

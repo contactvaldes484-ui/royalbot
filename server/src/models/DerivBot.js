@@ -57,10 +57,14 @@ const DerivBotSchema = new mongoose.Schema({
     cooldownSeconds:      { type: Number, default: 2 },
     lossFactor:           { type: Number, default: 1 }, // Ratio de perte personnalisable (ex: 0.12 pour 1$ misé = 0.12$ perdu)
     customLogicCode:      { type: String, default: '' }, // Script / logique personnalisée de trade injectable
+    smartRisk:            { type: mongoose.Schema.Types.Mixed, default: null }, // Paramètres Smart Risk (Martingale, compound, split, max level...)
   },
 
   customLogicCode: { type: String, default: '' }, // Script de stratégie custom Super-Admin
 
+  // Propriétaire & Visibilité (Bot Builder utilisateur : Private vs Template lecture seule)
+  createdBy:  { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  visibility: { type: String, enum: ['private', 'template'], default: 'template' },
 
   winRate:    { type: String, default: '70-75%' },
   badge:      { type: String, default: 'Automatisé' },

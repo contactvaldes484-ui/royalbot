@@ -77,6 +77,7 @@ export default function DashboardDeriv() {
   const [useBotMartingale, setUseBotMartingale] = useState(false)
   const [botMartingale, setBotMartingale] = useState(2)
   const [startingBot, setStartingBot] = useState(false)
+  const [selectedBuilderBot, setSelectedBuilderBot] = useState(null)
 
   const selectedAccount = accounts.find(a => a._id === selectedAccountId) || accounts[0]
   const isOwner = user?.email?.toLowerCase().trim() === 'valdeslando15@gmail.com'
@@ -722,7 +723,10 @@ export default function DashboardDeriv() {
         </button>
         {isBotBuilderVisible && (
           <button
-            onClick={() => setActiveTab('builder')}
+            onClick={() => {
+              setSelectedBuilderBot(null)
+              setActiveTab('builder')
+            }}
             className={`flex items-center gap-1.5 py-2.5 px-3 sm:px-5 font-bold text-xs sm:text-sm border-b-2 transition rounded-t-lg ${
               activeTab === 'builder'
                 ? 'border-cyan-500 text-cyan-400 bg-cyan-500/10'
@@ -1002,15 +1006,29 @@ export default function DashboardDeriv() {
                       <div>Stratégie: <span className="text-cyan-400">{bot.strategyType}</span></div>
                     </div>
 
-                    <Button
-                      onClick={() => handleStartBot(bot)}
-                      className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
-                    >
-                      <Play className="w-4 h-4 mr-2" />
-                      {!canRunRobots
-                        ? 'Débloquer pour lancer'
-                        : (!selectedAccount ? 'Connecter Deriv pour lancer' : 'Lancer ce Robot')}
-                    </Button>
+                    <div className="flex gap-2">
+                      <Button
+                        onClick={() => handleStartBot(bot)}
+                        className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
+                      >
+                        <Play className="w-4 h-4 mr-2" />
+                        {!canRunRobots
+                          ? 'Débloquer pour lancer'
+                          : (!selectedAccount ? 'Connecter Deriv pour lancer' : 'Lancer ce Robot')}
+                      </Button>
+                      {isBotBuilderVisible && bot.strategyType === 'bot_builder_custom' && (
+                        <Button
+                          variant="outline"
+                          onClick={() => {
+                            setSelectedBuilderBot(bot)
+                            setActiveTab('builder')
+                          }}
+                          className="border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/10 text-xs font-bold cursor-pointer"
+                        >
+                          {bot.isOwner || isAdmin ? 'Éditer' : 'Voir Blocs'}
+                        </Button>
+                      )}
+                    </div>
                   </CardContent>
                 </Card>
               ))}
@@ -1022,7 +1040,7 @@ export default function DashboardDeriv() {
       {/* ── CONTENU ONGLET 3 : BOT BUILDER STUDIO DERIV ─────────────────── */}
       {isBotBuilderVisible && activeTab === 'builder' && (
         <div className="space-y-4">
-          <BotBuilder onBotPublished={loadData} />
+          <BotBuilder initialBot={selectedBuilderBot} onBotPublished={loadData} />
         </div>
       )}
 
