@@ -1,0 +1,733 @@
+// Complete DBot / Blockly block catalog matching all 15 reference screenshots
+// Kinds: 'statement' (connects inside stacks), 'value' (connects into value puzzle sockets),
+//        'skill' (connects into Skills slot), 'floating' (procedure/workspace top-level)
+
+let _uid = 1
+export function uid(prefix = 'blk') {
+  _uid += 1
+  return `${prefix}_${Date.now().toString(36)}_${_uid}`
+}
+
+export function cloneBlock(block) {
+  const copy = JSON.parse(JSON.stringify(block))
+  const reId = (node) => {
+    if (!node || typeof node !== 'object') return node
+    if (node.id) node.id = uid(node.type || 'b')
+    if (node.inputs) {
+      Object.keys(node.inputs).forEach((k) => {
+        if (node.inputs[k]) reId(node.inputs[k])
+      })
+    }
+    if (node.stacks) {
+      Object.keys(node.stacks).forEach((k) => {
+        if (Array.isArray(node.stacks[k])) node.stacks[k].forEach(reId)
+      })
+    }
+    return node
+  }
+  return reId(copy)
+}
+
+export const BLOCK_COLORS = {
+  root: { bg: '#262b33', border: '#171a20', pill: '#aab4c0', text: '#ffffff' },
+  logic: { bg: '#0c7cd5', border: '#085b9e', pill: '#9ed0f7', text: '#ffffff' },
+  math: { bg: '#0984a3', border: '#066078', pill: '#9ad8e8', text: '#ffffff' },
+  text: { bg: '#5a6878', border: '#414c59', pill: '#c4cdd6', text: '#ffffff' },
+  list: { bg: '#009688', border: '#006e63', pill: '#95ded6', text: '#ffffff' },
+  variable: { bg: '#4b596b', border: '#343e4d', pill: '#bcc7d4', text: '#ffffff' },
+  function: { bg: '#7c3aed', border: '#5b21b6', pill: '#d8b4fe', text: '#ffffff' },
+  loop: { bg: '#1572d6', border: '#0e529c', pill: '#a6d0fa', text: '#ffffff' },
+  trade_options: { bg: '#4e6d7a', border: '#38505a', pill: '#b8ccd4', text: '#ffffff' },
+  virtual_hook: { bg: '#64748b', border: '#d97706', pill: '#cbd5e1', text: '#ffffff' },
+  before_purchase: { bg: '#2b8ae2', border: '#1b64a8', pill: '#a9d3fa', text: '#ffffff' },
+  during_purchase: { bg: '#2c9b46', border: '#1e7031', pill: '#a3e6b3', text: '#ffffff' },
+  after_purchase: { bg: '#f97316', border: '#c2410c', pill: '#fed7aa', text: '#ffffff' },
+  smart_risk: { bg: '#0f7063', border: '#094c43', pill: '#9ed4cc', text: '#ffffff' },
+  smart_risk_dark: { bg: '#09554b', border: '#063d35', pill: '#9ed4cc', text: '#ffffff' },
+  skill: { bg: '#1f2937', border: '#b45309', pill: '#374151', text: '#fbbf24' },
+  notify: { bg: '#79828f', border: '#5a616b', pill: '#cbd2da', text: '#ffffff' },
+  analysis: { bg: '#0284c7', border: '#0369a1', pill: '#bae6fd', text: '#ffffff' },
+  neuronal: { bg: '#6d28d9', border: '#4c1d95', pill: '#ddd6fe', text: '#ffffff' },
+}
+
+export const TOOLBOX_TREE = [
+  { id: 'logic', label: 'Logic' },
+  { id: 'math', label: 'Math' },
+  { id: 'text', label: 'Text' },
+  {
+    id: 'advanced',
+    label: 'Advanced',
+    children: [
+      { id: 'adv_list', label: 'List' },
+      { id: 'adv_variable', label: 'Variable' },
+      { id: 'adv_functions', label: 'Functions' },
+      { id: 'adv_loop', label: 'Loop' },
+    ],
+  },
+  {
+    id: 'elements',
+    label: 'Elements',
+    children: [
+      { id: 'el_trade_def', label: 'Trade Definition' },
+      { id: 'el_before', label: 'Before Purchase' },
+      {
+        id: 'el_during',
+        label: 'During Purchase',
+        children: [{ id: 'el_accumulator', label: 'Accumulator' }],
+      },
+      { id: 'el_after', label: 'After Purchase' },
+    ],
+  },
+  { id: 'skills', label: 'Skills' },
+  { id: 'form_builder', label: 'Form Builder' },
+  {
+    id: 'analysis',
+    label: 'Analysis',
+    children: [
+      { id: 'ana_ticks', label: 'Ticks & Digits' },
+      { id: 'ana_indicators', label: 'Indicators' },
+    ],
+  },
+  {
+    id: 'neuronal',
+    label: 'Neuronal',
+    children: [{ id: 'neu_patterns', label: 'Pattern AI' }],
+  },
+  { id: 'divider_1', divider: true },
+  {
+    id: 'tools',
+    label: 'Tools',
+    children: [
+      { id: 'tools_smartrisk', label: 'Smart Risk' },
+      { id: 'tools_misc', label: 'Notify & Misc' },
+    ],
+  },
+  { id: 'divider_2', divider: true },
+  { id: 'control', label: 'Control' },
+  { id: 'labs', label: 'Labs', badge: 'BETA' },
+]
+
+// Factory creating fresh block instances by type
+export function createBlock(type, overrides = {}) {
+  const base = (kind, colorGroup, fields = {}, inputs = {}, stacks = {}, extra = {}) => {
+    const mergedFields = { ...fields, ...(overrides.fields || {}) }
+    for (const k of Object.keys(fields)) {
+      if (overrides[k] !== undefined) mergedFields[k] = overrides[k]
+    }
+    return {
+      id: uid(type),
+      type,
+      kind,
+      colorGroup,
+      fields: mergedFields,
+      inputs: { ...inputs, ...(overrides.inputs || {}) },
+      stacks: { ...stacks, ...(overrides.stacks || {}) },
+      ...extra,
+    }
+  }
+
+  switch (type) {
+    // ── LOGIC (Capture 1) ──
+    case 'controls_if':
+      return base('statement', 'logic', { hasElseIf: false, hasElse: false }, { IF0: null, ELSEIF0: null }, { DO0: [], DO_ELSEIF0: [], ELSE: [] })
+    case 'logic_compare':
+      return base('value', 'logic', { OP: 'EQ' }, { A: null, B: null })
+    case 'logic_operation':
+      return base('value', 'logic', { OP: 'AND' }, { A: null, B: null })
+    case 'logic_negate':
+      return base('value', 'logic', {}, { BOOL: null })
+    case 'logic_boolean':
+      return base('value', 'logic', { BOOL: 'TRUE' })
+    case 'logic_null':
+      return base('value', 'logic')
+    case 'logic_ternary':
+      return base('value', 'logic', {}, { IF: null, THEN: null, ELSE: null })
+
+    // ── MATH (Captures 2 & 3) ──
+    case 'math_number':
+      return base('value', 'math', { NUM: overrides.NUM ?? 1 })
+    case 'math_arithmetic':
+      return base('value', 'math', { OP: 'ADD' }, { A: null, B: null })
+    case 'math_single':
+      return base('value', 'math', { OP: 'ROOT' }, { NUM: null })
+    case 'math_trig':
+      return base('value', 'math', { OP: 'SIN' }, { NUM: null })
+    case 'math_constant':
+      return base('value', 'math', { CONSTANT: 'PI' })
+    case 'math_number_property':
+      return base('value', 'math', { PROPERTY: 'EVEN' }, { NUMBER_TO_CHECK: null, DIVISOR: null })
+    case 'math_change':
+      return base('statement', 'variable', { VAR: 'item' }, { DELTA: createBlock('math_number', { NUM: 1 }) })
+    case 'math_round':
+      return base('value', 'math', { OP: 'ROUND' }, { NUM: null })
+    case 'math_on_list':
+      return base('value', 'math', { OP: 'SUM' }, { LIST: null })
+    case 'math_modulo':
+      return base('value', 'math', {}, { DIVIDEND: null, DIVISOR: null })
+    case 'math_constrain':
+      return base('value', 'math', {}, { VALUE: null, LOW: null, HIGH: null })
+    case 'math_random_int':
+      return base('value', 'math', {}, { FROM: null, TO: null })
+    case 'math_random_float':
+      return base('value', 'math')
+
+    // ── TEXT (Capture 4) ──
+    case 'text':
+      return base('value', 'text', { TEXT: overrides.TEXT ?? '' })
+    case 'text_join':
+      return base('value', 'text', { ITEM_COUNT: 2 }, { ADD0: null, ADD1: null })
+    case 'text_append':
+      return base('statement', 'text', { VAR: 'item' }, { TEXT: null })
+    case 'text_length':
+      return base('value', 'text', {}, { VALUE: null })
+    case 'text_isEmpty':
+      return base('value', 'text', {}, { VALUE: null })
+    case 'text_indexOf':
+      return base('value', 'text', { END: 'FIRST' }, { VALUE: null, FIND: null })
+    case 'text_charAt':
+      return base('value', 'text', { WHERE: 'FROM_START' }, { VALUE: null, AT: null })
+    case 'text_getSubstring':
+      return base('value', 'text', { WHERE1: 'FROM_START', WHERE2: 'FROM_START' }, { STRING: null, AT1: null, AT2: null })
+    case 'text_changeCase':
+      return base('value', 'text', { CASE: 'UPPERCASE' }, { TEXT: null })
+    case 'text_print':
+      return base('statement', 'notify', {}, { TEXT: createBlock('text', { TEXT: overrides.TEXT ?? 'Bot Stopped' }) })
+
+    // ── ADVANCED > LIST (Capture 5) ──
+    case 'lists_create_with':
+      return base('value', 'list', { ITEM_COUNT: 3 }, { ADD0: null, ADD1: null, ADD2: null })
+    case 'lists_repeat':
+      return base('value', 'list', {}, { ITEM: null, NUM: null })
+    case 'lists_length':
+      return base('value', 'list', {}, { VALUE: null })
+    case 'lists_isEmpty':
+      return base('value', 'list', {}, { VALUE: null })
+    case 'lists_indexOf':
+      return base('value', 'list', { END: 'FIRST' }, { VALUE: null, FIND: null })
+    case 'lists_getIndex':
+      return base('value', 'list', { MODE: 'GET', WHERE: 'FROM_START' }, { VALUE: null, AT: null })
+    case 'lists_setIndex':
+      return base('statement', 'list', { MODE: 'SET', WHERE: 'FROM_START' }, { LIST: null, AT: null, TO: null })
+    case 'lists_getSublist':
+      return base('value', 'list', { WHERE1: 'FROM_START', WHERE2: 'FROM_START' }, { LIST: null, AT1: null, AT2: null })
+    case 'lists_sort':
+      return base('value', 'list', { TYPE: 'NUMERIC', DIRECTION: '1' }, { LIST: null })
+    case 'lists_split':
+      return base('value', 'list', { MODE: 'SPLIT' }, { INPUT: null, DELIM: createBlock('text', { TEXT: ',' }) })
+
+    // ── ADVANCED > VARIABLE (Capture 6) ──
+    case 'variables_set':
+      return base('statement', 'variable', { VAR: overrides.VAR ?? 'smartRisk' }, { VALUE: overrides.VALUE ?? null })
+    case 'variables_get':
+      return base('value', 'variable', { VAR: overrides.VAR ?? 'smartRisk' })
+
+    // ── ADVANCED > FUNCTIONS (Capture 7) ──
+    case 'procedures_defnoreturn':
+      return base('floating', 'function', { NAME: overrides.NAME ?? 'do something', PARAMS: '' }, {}, { STACK: [] })
+    case 'procedures_defreturn':
+      return base('floating', 'function', { NAME: overrides.NAME ?? 'do something', PARAMS: '' }, { RETURN: null }, { STACK: [] })
+    case 'procedures_ifreturn':
+      return base('statement', 'function', {}, { CONDITION: null, VALUE: null })
+    case 'procedures_call':
+      return base(overrides.hasReturn ? 'value' : 'statement', 'function', { NAME: overrides.NAME ?? 'do something' }, { ARG0: null })
+
+    // ── ADVANCED > LOOP (Capture 8) ──
+    case 'controls_repeat_ext':
+      return base('statement', 'loop', {}, { TIMES: null }, { DO: [] })
+    case 'controls_repeat':
+      return base('statement', 'loop', { TIMES: 10 }, {}, { DO: [] })
+    case 'controls_whileUntil':
+      return base('statement', 'loop', { MODE: 'WHILE' }, { BOOL: null }, { DO: [] })
+    case 'controls_for':
+      return base('statement', 'loop', { VAR: 'i' }, { FROM: null, TO: null, BY: null }, { DO: [] })
+    case 'controls_forEach':
+      return base('statement', 'loop', { VAR: 'i' }, { LIST: null }, { DO: [] })
+    case 'controls_flow_statements':
+      return base('statement', 'loop', { FLOW: 'BREAK' })
+
+    // ── ELEMENTS > TRADE DEFINITION (Captures 9 & 10) ──
+    case 'trade_definition_tradeoptions':
+      return base('statement', 'trade_options', { DURATIONTYPE: overrides.DURATIONTYPE ?? 't' }, {
+        DURATION: overrides.DURATION ?? createBlock('math_number', { NUM: 5 }),
+        AMOUNT: overrides.AMOUNT ?? null,
+        PREDICTION: null,
+      })
+    case 'trade_definition_tradeoptions_payout':
+      return base('statement', 'trade_options', { DURATIONTYPE: 't' }, {
+        DURATION: createBlock('math_number', { NUM: 5 }),
+        PAYOUT: createBlock('math_number', { NUM: 10 }),
+      })
+    case 'take_profit_usd':
+      return base('statement', 'trade_options', {}, { AMOUNT: createBlock('math_number', { NUM: 5 }) })
+    case 'virtual_hook':
+      return base('statement', 'virtual_hook', {
+        START_WHEN: 'loss',
+        STATE: 'enabled',
+      }, {
+        TRIGGER: createBlock('math_number', { NUM: 1 }),
+        FIXED_STAKE: createBlock('math_number', { NUM: 0.5 }),
+        MAX_NEGATIVE_STREAK: createBlock('math_number', { NUM: 0 }),
+        AFTER_WIN_TOLERANCE: createBlock('math_number', { NUM: 0 }),
+        AFTER_WIN_MAX_POS_STREAK: createBlock('math_number', { NUM: 0 }),
+        AFTER_WIN_MAX_TRADES: createBlock('math_number', { NUM: 0 }),
+      })
+
+    // ── ELEMENTS > BEFORE PURCHASE (Capture 11) ──
+    case 'purchase':
+      return base('statement', 'before_purchase', { PURCHASE_LIST: overrides.PURCHASE_LIST ?? 'CALL' })
+    case 'payout':
+      return base('value', 'before_purchase', { TYPE: 'CALL' })
+    case 'ask_price':
+      return base('value', 'before_purchase', { TYPE: 'CALL' })
+    case 'restart_trade_options':
+      return base('statement', 'before_purchase')
+
+    // ── ELEMENTS > DURING PURCHASE (Capture 12) ──
+    case 'sell_is_available':
+      return base('value', 'during_purchase')
+    case 'sell_pl':
+      return base('value', 'during_purchase')
+    case 'sell_at_market':
+      return base('statement', 'during_purchase')
+
+    // ── ELEMENTS > DURING PURCHASE > ACCUMULATOR (Capture 13) ──
+    case 'accu_current_payout':
+      return base('value', 'during_purchase')
+    case 'accu_payout_multiple':
+      return base('value', 'during_purchase')
+    case 'accu_tick_count':
+      return base('value', 'during_purchase')
+    case 'accu_dist_high_barrier':
+      return base('value', 'during_purchase')
+    case 'accu_dist_low_barrier':
+      return base('value', 'during_purchase')
+    case 'accu_barrier_width':
+      return base('value', 'during_purchase')
+
+    // ── ELEMENTS > AFTER PURCHASE (Capture 14) ──
+    case 'contract_check_result':
+      return base('value', 'after_purchase', { CHECK_RESULT: 'win' })
+    case 'read_details':
+      return base('value', 'after_purchase', { DETAIL_INDEX: '1' }) // deal reference id / profit / stake / ...
+    case 'smart_risk_result':
+      return base('statement', 'smart_risk', { VAR: overrides.VAR ?? 'smartRisk' }, {
+        TOLERANCE: createBlock('math_number', { NUM: 0.1 }),
+      })
+    case 'trade_again':
+      return base('statement', 'after_purchase')
+
+    // ── SKILLS (Capture 15) ──
+    case 'sequential_skill':
+      return base('skill', 'skill', { MODE: 'sequential' })
+    case 'multi_contract_skill':
+      return base('skill', 'skill', { MODE: 'multi_contract', BETA: true })
+    case 'form_skill':
+      return base('skill', 'skill', { MODE: 'form', LABEL: 'Custom Form' })
+
+    // ── TOOLS: SMART RISK & NOTIFY ──
+    case 'smart_risk_settings':
+      return base('value', 'smart_risk', { MODE: 'Martingale' }, {
+        INVESTMENT: createBlock('math_number', { NUM: 1 }),
+        TAKE_PROFIT: createBlock('math_number', { NUM: 5 }),
+        STOP_LOSS: createBlock('math_number', { NUM: 25 }),
+        PARAMETERS: createBlock('smart_risk_params'),
+      })
+    case 'smart_risk_params':
+      return base('value', 'smart_risk_dark', {
+        RESET_ON_MAX_LEVEL: true,
+        STOP_LOSS_GUARD: false,
+      }, {
+        COMPOUND_LEVEL: createBlock('math_number', { NUM: 0 }),
+        FACTOR: createBlock('math_number', { NUM: 2.2 }),
+        START_AFTER_LOSS: createBlock('math_number', { NUM: 1 }),
+        SPLIT: createBlock('math_number', { NUM: 1 }),
+        MAX_LEVEL: createBlock('math_number', { NUM: 5 }),
+      })
+    case 'smart_risk_query':
+      return base('value', 'smart_risk', {
+        QUERY: overrides.QUERY ?? 'Stake',
+        VAR: overrides.VAR ?? 'smartRisk',
+      })
+    case 'notify':
+      return base('statement', 'notify', {
+        NOTIFICATION_TYPE: overrides.NOTIFICATION_TYPE ?? 'yellow',
+        NOTIFICATION_SOUND: overrides.NOTIFICATION_SOUND ?? 'Silent',
+      }, {
+        MESSAGE: createBlock('text', { TEXT: overrides.TEXT ?? 'Waiting Result' }),
+      })
+
+    // ── ANALYSIS & NEURONAL & CONTROL ──
+    case 'last_digit':
+      return base('value', 'analysis')
+    case 'last_tick':
+      return base('value', 'analysis')
+    case 'tick_history_list':
+      return base('value', 'analysis', {}, { COUNT: createBlock('math_number', { NUM: 10 }) })
+    case 'check_direction':
+      return base('value', 'analysis', { DIRECTION: 'rise' })
+    case 'last_4_pattern':
+      return base('value', 'neuronal')
+    case 'confidence_score':
+      return base('value', 'neuronal')
+    case 'form_input_field':
+      return base('statement', 'variable', { VAR: 'customStake', LABEL: 'Stake Override ($)' }, { DEFAULT: createBlock('math_number', { NUM: 1 }) })
+
+    default:
+      return base('statement', 'notify')
+  }
+}
+
+// Catalog entries shown in each Toolbox Flyout (matches Screenshots 1 to 15 in exact order)
+export function getFlyoutBlocks(categoryId, customFunctions = []) {
+  switch (categoryId) {
+    case 'logic':
+      return [
+        { type: 'controls_if', label: 'if / do' },
+        { type: 'logic_compare', label: '[ ] = [ ]' },
+        { type: 'logic_operation', label: '[ ] and [ ]' },
+        { type: 'logic_negate', label: 'not [ ]' },
+        { type: 'logic_boolean', label: 'true / false' },
+        { type: 'logic_null', label: 'null' },
+        { type: 'logic_ternary', label: 'test / if true / if false' },
+      ]
+    case 'math':
+      return [
+        { type: 'math_number', label: '1' },
+        { type: 'math_arithmetic', label: '[ ] + [ ]' },
+        { type: 'math_single', label: 'square root [ ]' },
+        { type: 'math_trig', label: 'sin [ ]' },
+        { type: 'math_constant', label: 'π' },
+        { type: 'math_number_property', label: '[ ] is even' },
+        { type: 'math_change', label: 'change item by [ ]' },
+        { type: 'math_round', label: 'round [ ]' },
+        { type: 'math_on_list', label: 'sum of list [ ]' },
+        { type: 'math_modulo', label: 'remainder of [ ] ÷ [ ]' },
+        { type: 'math_constrain', label: 'constrain [ ] low [ ] high [ ]' },
+        { type: 'math_random_int', label: 'random integer from [ ] to [ ]' },
+        { type: 'math_random_float', label: 'random fraction' },
+      ]
+    case 'text':
+      return [
+        { type: 'text', label: '“ ”' },
+        { type: 'text_join', label: 'create text with' },
+        { type: 'text_append', label: 'to [item] append text' },
+        { type: 'text_length', label: 'length of' },
+        { type: 'text_isEmpty', label: '[ ] is empty' },
+        { type: 'text_indexOf', label: 'in text [ ] find occurrence of text [ ]' },
+        { type: 'text_charAt', label: 'in text [ ] get letter #' },
+        { type: 'text_getSubstring', label: 'in text [ ] get substring from ... to ...' },
+        { type: 'text_changeCase', label: 'to UPPER CASE' },
+        { type: 'text_print', label: 'print “...”' },
+      ]
+    case 'adv_list':
+      return [
+        { type: 'lists_create_with', label: 'create list with' },
+        { type: 'lists_repeat', label: 'create list with item [ ] repeated [ ] times' },
+        { type: 'lists_length', label: 'length of' },
+        { type: 'lists_isEmpty', label: '[ ] is empty' },
+        { type: 'lists_indexOf', label: 'in list [ ] find occurrence of item [ ]' },
+        { type: 'lists_getIndex', label: 'in list [ ] get # [ ]' },
+        { type: 'lists_setIndex', label: 'in list [ ] set # [ ] as [ ]' },
+        { type: 'lists_getSublist', label: 'in list [ ] get sub-list from # to #' },
+        { type: 'lists_sort', label: 'sort list' },
+        { type: 'lists_split', label: 'make list from text' },
+      ]
+    case 'adv_variable':
+      return [
+        { type: 'variables_set', label: 'set smartRisk to [ ]' },
+        { type: 'math_change', label: 'change smartRisk by [ 1 ]' },
+        { type: 'variables_get', label: 'smartRisk' },
+      ]
+    case 'adv_functions':
+      return [
+        { type: 'procedures_defnoreturn', label: 'to do something' },
+        { type: 'procedures_defreturn', label: 'to do something -> return' },
+        { type: 'procedures_ifreturn', label: 'if [ ] return [ ]' },
+        ...customFunctions.map((fn) => ({
+          type: 'procedures_call',
+          label: `call ${fn.name}${fn.hasReturn ? ' (value)' : ''}`,
+          overrides: { NAME: fn.name, hasReturn: fn.hasReturn },
+        })),
+      ]
+    case 'adv_loop':
+      return [
+        { type: 'controls_repeat_ext', label: 'repeat [ ] times / do' },
+        { type: 'controls_repeat', label: 'repeat 10 times / do' },
+        { type: 'controls_whileUntil', label: 'repeat while / do' },
+        { type: 'controls_for', label: 'count with i from [ ] to [ ] by [ ]' },
+        { type: 'controls_forEach', label: 'for each item i in list' },
+        { type: 'controls_flow_statements', label: 'break out of loop' },
+      ]
+    case 'el_trade_def':
+      return [
+        { type: 'trade_definition_tradeoptions', label: 'Duration / Stake: USD' },
+        { type: 'trade_definition_tradeoptions_payout', label: 'Duration / Payout: USD' },
+        { type: 'take_profit_usd', label: 'Take Profit: USD' },
+        { type: 'virtual_hook', label: 'Virtual Hook' },
+      ]
+    case 'el_before':
+      return [
+        { type: 'purchase', label: 'Purchase' },
+        { type: 'payout', label: 'Payout' },
+        { type: 'ask_price', label: 'Ask Price' },
+        { type: 'restart_trade_options', label: 'Restart trade options' },
+      ]
+    case 'el_during':
+      return [
+        { type: 'sell_is_available', label: 'Sell is available' },
+        { type: 'sell_pl', label: 'Sell profit/loss' },
+        { type: 'sell_at_market', label: 'Sell at market' },
+      ]
+    case 'el_accumulator':
+      return [
+        { type: 'accu_current_payout', label: 'Accumulator - Current Payout' },
+        { type: 'accu_payout_multiple', label: 'Accumulator - Payout Multiple' },
+        { type: 'accu_tick_count', label: 'Accumulator - Tick Count' },
+        { type: 'accu_dist_high_barrier', label: 'Accumulator - Distance to High Barrier' },
+        { type: 'accu_dist_low_barrier', label: 'Accumulator - Distance to Low Barrier' },
+        { type: 'accu_barrier_width', label: 'Accumulator - Barrier Width' },
+      ]
+    case 'el_after':
+      return [
+        { type: 'contract_check_result', label: 'Result is Win' },
+        { type: 'read_details', label: 'Contract details' },
+        { type: 'smart_risk_result', label: 'Smart Risk - Result' },
+        { type: 'trade_again', label: 'Trade Again' },
+      ]
+    case 'skills':
+      return [
+        { type: 'sequential_skill', label: 'Sequential Skill' },
+        { type: 'multi_contract_skill', label: 'Multi-Contract Skill' },
+        { type: 'form_skill', label: 'Form Skill' },
+      ]
+    case 'form_builder':
+      return [
+        { type: 'form_input_field', label: 'Form Numeric Input' },
+        { type: 'form_skill', label: 'Form Skill' },
+      ]
+    case 'ana_ticks':
+    case 'analysis':
+      return [
+        { type: 'last_digit', label: 'Last Digit' },
+        { type: 'last_tick', label: 'Last Tick' },
+        { type: 'tick_history_list', label: 'Ticks List [N]' },
+      ]
+    case 'ana_indicators':
+      return [
+        { type: 'check_direction', label: 'Check Direction' },
+        { type: 'tick_history_list', label: 'Ticks List [N]' },
+      ]
+    case 'neu_patterns':
+    case 'neuronal':
+      return [
+        { type: 'last_4_pattern', label: 'Last 4 Digits Pattern' },
+        { type: 'confidence_score', label: 'Confidence Score (%)' },
+      ]
+    case 'tools':
+    case 'tools_smartrisk':
+      return [
+        { type: 'smart_risk_settings', label: 'Smart Risk - Settings' },
+        { type: 'smart_risk_params', label: 'Smart Risk Parameters - Martingale' },
+        { type: 'smart_risk_query', label: 'Smart Risk - Query' },
+        { type: 'smart_risk_result', label: 'Smart Risk - Result' },
+      ]
+    case 'tools_misc':
+      return [
+        { type: 'notify', label: 'Notify' },
+        { type: 'text_print', label: 'print' },
+      ]
+    case 'control':
+      return [
+        { type: 'trade_again', label: 'Trade Again' },
+        { type: 'text_print', label: 'print “Bot Stopped”' },
+        { type: 'sell_at_market', label: 'Sell at market' },
+      ]
+    case 'labs':
+      return [
+        { type: 'confidence_score', label: 'Confidence Score (%)' },
+        { type: 'multi_contract_skill', label: 'Multi-Contract Skill' },
+        { type: 'virtual_hook', label: 'Virtual Hook' },
+      ]
+    default:
+      return []
+  }
+}
+
+// Create the default workspace AST matching Screenshots 3, 4, 5
+export function createDefaultWorkspaceAst(overrides = {}) {
+  const stakeVal = Number(overrides.initialStake ?? 1)
+  const tpVal = Number(overrides.takeProfit ?? 5)
+  const slVal = Number(overrides.stopLoss ?? 25)
+  const factorVal = Number(overrides.martingaleMultiplier ?? 2.2)
+  const startLossVal = Number(overrides.martiStart ?? 1)
+  const maxLvlVal = Number(overrides.maxMartingaleSteps ?? 5)
+  const durVal = Number(overrides.duration ?? 5)
+  const durType = overrides.durationUnit === 'm' ? 'm' : overrides.durationUnit === 's' ? 's' : 't'
+  const sym = overrides.symbol || 'R_10'
+  const purchaseType = overrides.contractType && overrides.contractType !== 'Both' ? overrides.contractType : 'CALL'
+  const tradeType =
+    purchaseType === 'DIGITEVEN' || purchaseType === 'DIGITODD'
+      ? 'digits_even_odd'
+      : purchaseType === 'DIGITOVER' || purchaseType === 'DIGITUNDER'
+      ? 'digits_over_under'
+      : purchaseType === 'DIGITMATCH' || purchaseType === 'DIGITDIFF'
+      ? 'digits_matches_differs'
+      : purchaseType === 'RUNHIGH' || purchaseType === 'RUNLOW'
+      ? 'runs'
+      : 'rise_fall'
+
+  const srParams = createBlock('smart_risk_params')
+  srParams.inputs.COMPOUND_LEVEL = createBlock('math_number', { NUM: overrides.compoundLevel ?? 0 })
+  srParams.inputs.FACTOR = createBlock('math_number', { NUM: factorVal })
+  srParams.inputs.START_AFTER_LOSS = createBlock('math_number', { NUM: startLossVal })
+  srParams.inputs.SPLIT = createBlock('math_number', { NUM: overrides.martingaleSplit ?? 1 })
+  srParams.inputs.MAX_LEVEL = createBlock('math_number', { NUM: maxLvlVal })
+  srParams.fields.RESET_ON_MAX_LEVEL = overrides.resetOnMaxLevel ?? true
+  srParams.fields.STOP_LOSS_GUARD = overrides.stopLossGuard ?? false
+
+  const srSettings = createBlock('smart_risk_settings')
+  srSettings.fields.MODE = overrides.smartRiskMode || 'Martingale'
+  srSettings.inputs.INVESTMENT = createBlock('math_number', { NUM: stakeVal })
+  srSettings.inputs.TAKE_PROFIT = createBlock('math_number', { NUM: tpVal })
+  srSettings.inputs.STOP_LOSS = createBlock('math_number', { NUM: slVal })
+  srSettings.inputs.PARAMETERS = srParams
+
+  const setSmartRisk = createBlock('variables_set', { VAR: 'smartRisk', VALUE: srSettings })
+
+  const tradeOpts = createBlock('trade_definition_tradeoptions', { DURATIONTYPE: durType })
+  tradeOpts.inputs.DURATION = createBlock('math_number', { NUM: durVal })
+  tradeOpts.inputs.AMOUNT = createBlock('smart_risk_query', { QUERY: 'Stake', VAR: 'smartRisk' })
+  if (overrides.barrier !== undefined && overrides.barrier !== '') {
+    tradeOpts.inputs.PREDICTION = createBlock('math_number', { NUM: Number(overrides.barrier) })
+  }
+
+  const ifContinue = createBlock('controls_if')
+  ifContinue.fields.hasElse = true
+  ifContinue.inputs.IF0 = createBlock('smart_risk_query', { QUERY: 'Continue Trade', VAR: 'smartRisk' })
+  ifContinue.stacks.DO0 = [createBlock('trade_again')]
+  ifContinue.stacks.ELSE = [createBlock('text_print', { TEXT: 'Bot Stopped' })]
+
+  return {
+    variables: ['smartRisk', 'item', 'i'],
+    tradeDef: {
+      marketCategory: sym.startsWith('frx') ? 'forex' : sym.startsWith('cry') ? 'cryptocurrency' : 'synthetic_index',
+      marketSubcat: sym.startsWith('BOOM') || sym.startsWith('CRASH') ? 'crash_boom' : sym.startsWith('JUMP') ? 'jump_indices' : 'continuous_indices',
+      symbol: sym,
+      tradeType,
+      contractType: 'Both',
+      candleInterval: '1 minute',
+      restartOnError: true,
+      restartLastTradeOnError: true,
+    },
+    skills: [createBlock('sequential_skill')],
+    runOnce: [setSmartRisk],
+    tradeOptions: [tradeOpts],
+    beforePurchase: [createBlock('purchase', { PURCHASE_LIST: purchaseType })],
+    duringPurchase: [createBlock('notify', { NOTIFICATION_TYPE: 'yellow', NOTIFICATION_SOUND: 'Silent', TEXT: 'Waiting Result' })],
+    afterPurchase: [createBlock('smart_risk_result', { VAR: 'smartRisk' }), ifContinue],
+    floatingBlocks: [],
+  }
+}
+
+export function extractPrimarySettingsFromAst(ast) {
+  if (!ast) return {}
+  let stake = 1
+  let takeProfit = 5
+  let stopLoss = 25
+  let duration = 5
+  let durationUnit = 't'
+  let martingaleFactor = 2.2
+  let maxMartingaleSteps = 5
+  let martiStart = 1
+  let purchaseChoice = 'CALL'
+  let barrier = '2'
+
+  const walk = (node) => {
+    if (!node || typeof node !== 'object') return
+    if (Array.isArray(node)) {
+      node.forEach(walk)
+      return
+    }
+    if (node.type === 'smart_risk_settings') {
+      if (node.inputs?.INVESTMENT?.fields?.NUM !== undefined) stake = Number(node.inputs.INVESTMENT.fields.NUM)
+      if (node.inputs?.TAKE_PROFIT?.fields?.NUM !== undefined) takeProfit = Number(node.inputs.TAKE_PROFIT.fields.NUM)
+      if (node.inputs?.STOP_LOSS?.fields?.NUM !== undefined) stopLoss = Number(node.inputs.STOP_LOSS.fields.NUM)
+    }
+    if (node.type === 'smart_risk_params') {
+      if (node.inputs?.FACTOR?.fields?.NUM !== undefined) martingaleFactor = Number(node.inputs.FACTOR.fields.NUM)
+      if (node.inputs?.MAX_LEVEL?.fields?.NUM !== undefined) maxMartingaleSteps = Number(node.inputs.MAX_LEVEL.fields.NUM)
+      if (node.inputs?.START_AFTER_LOSS?.fields?.NUM !== undefined) martiStart = Number(node.inputs.START_AFTER_LOSS.fields.NUM)
+    }
+    if (node.type === 'trade_definition_tradeoptions') {
+      if (node.fields?.DURATIONTYPE) durationUnit = node.fields.DURATIONTYPE
+      if (node.inputs?.DURATION?.fields?.NUM !== undefined) duration = Number(node.inputs.DURATION.fields.NUM)
+      if (node.inputs?.AMOUNT?.fields?.NUM !== undefined) stake = Number(node.inputs.AMOUNT.fields.NUM)
+      if (node.inputs?.PREDICTION?.fields?.NUM !== undefined) barrier = String(node.inputs.PREDICTION.fields.NUM)
+    }
+    if (node.type === 'purchase' && node.fields?.PURCHASE_LIST) {
+      purchaseChoice = node.fields.PURCHASE_LIST
+    }
+    if (node.inputs) Object.values(node.inputs).forEach(walk)
+    if (node.stacks) Object.values(node.stacks).forEach(walk)
+  }
+
+  walk(ast.runOnce)
+  walk(ast.tradeOptions)
+  walk(ast.beforePurchase)
+  walk(ast.afterPurchase)
+
+  return {
+    initialStake: stake || 1,
+    takeProfit: takeProfit || 5,
+    stopLoss: stopLoss || 25,
+    duration: duration || 5,
+    durationUnit,
+    martingaleMultiplier: martingaleFactor || 2.2,
+    martingaleEnabled: martingaleFactor > 1,
+    maxMartingaleSteps: maxMartingaleSteps || 5,
+    martiStart: martiStart || 1,
+    contractType: purchaseChoice,
+    barrier,
+  }
+}
+
+export function astToXml(ast) {
+  if (!ast) return '<xml/>'
+  const serVal = (node) => {
+    if (!node) return ''
+    if (node.type === 'math_number') return `<block type="math_number"><field name="NUM">${node.fields?.NUM ?? 0}</field></block>`
+    if (node.type === 'text') return `<block type="text"><field name="TEXT">${node.fields?.TEXT ?? ''}</field></block>`
+    if (node.type === 'variables_get') return `<block type="variables_get"><field name="VAR">${node.fields?.VAR ?? 'item'}</field></block>`
+    const fieldsXml = Object.entries(node.fields || {}).map(([k, v]) => `<field name="${k}">${v}</field>`).join('')
+    const inputsXml = Object.entries(node.inputs || {}).filter(([, v]) => v).map(([k, v]) => `<value name="${k}">${serVal(v)}</value>`).join('')
+    return `<block type="${node.type}">${fieldsXml}${inputsXml}</block>`
+  }
+  const serStack = (arr) => {
+    if (!arr || arr.length === 0) return ''
+    return arr.map((node) => {
+      const fieldsXml = Object.entries(node.fields || {}).map(([k, v]) => `<field name="${k}">${v}</field>`).join('')
+      const inputsXml = Object.entries(node.inputs || {}).filter(([, v]) => v).map(([k, v]) => `<value name="${k}">${serVal(v)}</value>`).join('')
+      const stacksXml = Object.entries(node.stacks || {}).filter(([, s]) => Array.isArray(s) && s.length > 0).map(([k, s]) => `<statement name="${k}">${serStack(s)}</statement>`).join('')
+      return `<block type="${node.type}">${fieldsXml}${inputsXml}${stacksXml}</block>`
+    }).join('\n')
+  }
+
+  return `<xml xmlns="http://www.w3.org/1999/xhtml" collection="false">
+  <variables>${(ast.variables || []).map((v) => `<variable>${v}</variable>`).join('')}</variables>
+  <block type="trade_definition" x="20" y="20">
+    <field name="MARKET_LIST">${ast.tradeDef?.marketCategory || 'synthetic_index'}</field>
+    <field name="SUBMARKET_LIST">${ast.tradeDef?.marketSubcat || 'continuous_indices'}</field>
+    <field name="SYMBOL_LIST">${ast.tradeDef?.symbol || 'R_10'}</field>
+    <field name="TRADETYPE_LIST">${ast.tradeDef?.tradeType || 'rise_fall'}</field>
+    <field name="CONTRACTTYPE_LIST">${ast.tradeDef?.contractType || 'Both'}</field>
+    <field name="CANDLEINTERVAL_LIST">${ast.tradeDef?.candleInterval || '1 minute'}</field>
+    <statement name="SKILLS">${serStack(ast.skills)}</statement>
+    <statement name="INITIALIZATION">${serStack(ast.runOnce)}</statement>
+    <statement name="SUBMARKET">${serStack(ast.tradeOptions)}</statement>
+  </block>
+  <block type="before_purchase" x="20" y="380"><statement name="BEFOREPURCHASE_STACK">${serStack(ast.beforePurchase)}</statement></block>
+  <block type="during_purchase" x="20" y="500"><statement name="DURINGPURCHASE_STACK">${serStack(ast.duringPurchase)}</statement></block>
+  <block type="after_purchase" x="20" y="620"><statement name="AFTERPURCHASE_STACK">${serStack(ast.afterPurchase)}</statement></block>
+  ${serStack(ast.floatingBlocks)}
+</xml>`
+}
