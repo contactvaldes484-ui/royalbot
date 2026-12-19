@@ -316,6 +316,7 @@ export default function BotBuilder({ initialBot, onBotPublished }) {
     setIsRunning(true)
 
     const interpreter = new BotBlockInterpreter(ast, {
+      accountBalance: selectedAcc ? Number(selectedAcc.balance || 0) : simBalance,
       onLog: (msg, type) => addJournal(msg, type || 'info'),
       onNotify: (note) => setLastNotifyBanner(note),
     })

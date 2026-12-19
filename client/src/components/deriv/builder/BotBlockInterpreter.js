@@ -15,11 +15,70 @@ function getLastDigit(val) {
   return parseInt(s.charAt(s.length - 1), 10) || 0
 }
 
+function buildCandlesFromTicks(ticks, bucketSize = 4) {
+  const arr = Array.isArray(ticks) && ticks.length > 0 ? ticks.map(Number) : [1000, 1000.2, 1000.1, 1000.4]
+  const size = Math.max(2, bucketSize)
+  const candles = []
+  for (let i = 0; i < arr.length; i += size) {
+    const slice = arr.slice(i, i + size)
+    if (slice.length === 0) continue
+    candles.push({
+      open: slice[0],
+      high: Math.max(...slice),
+      low: Math.min(...slice),
+      close: slice[slice.length - 1],
+      epoch: Math.floor(Date.now() / 1000) - (arr.length - i),
+    })
+  }
+  return candles.length > 0 ? candles : [{ open: 1000, high: 1000.5, low: 999.8, close: 1000.3, epoch: Math.floor(Date.now() / 1000) }]
+}
+
+function detectPatternsOnCandles(target) {
+  const list = Array.isArray(target) ? target : target ? [target] : []
+  if (list.length === 0) return { signal: 0, patterns: [], primary: 'None' }
+  const curr = list[list.length - 1]
+  const prev = list.length >= 2 ? list[list.length - 2] : null
+  const range = Math.max(1e-9, curr.high - curr.low)
+  const body = Math.abs(curr.close - curr.open)
+  const bodyPct = (body / range) * 100
+  const upperShadow = curr.high - Math.max(curr.open, curr.close)
+  const lowerShadow = Math.min(curr.open, curr.close) - curr.low
+  const isBull = curr.close > curr.open
+  const isBear = curr.close < curr.open
+
+  const patterns = []
+  let signal = 0
+  if (bodyPct <= 10) patterns.push('Doji')
+  if (bodyPct >= 80 && isBull) { patterns.push('Bullish Marubozu'); signal = 1 }
+  if (bodyPct >= 80 && isBear) { patterns.push('Bearish Marubozu'); signal = -1 }
+  if (lowerShadow >= body * 2 && upperShadow <= body * 0.5 && body > 0) { patterns.push('Hammer'); signal = 1 }
+  if (upperShadow >= body * 2 && lowerShadow <= body * 0.5 && body > 0) {
+    if (isBull) { patterns.push('Inverted Hammer'); signal = 1 }
+    else { patterns.push('Shooting Star'); signal = -1 }
+  }
+  if (bodyPct > 10 && bodyPct < 35 && upperShadow > body && lowerShadow > body) patterns.push('Spinning Top')
+  if (prev) {
+    const prevTop = Math.max(prev.open, prev.close)
+    const prevBot = Math.min(prev.open, prev.close)
+    const currTop = Math.max(curr.open, curr.close)
+    const currBot = Math.min(curr.open, curr.close)
+    if (isBull && prev.close < prev.open && currTop >= prevTop && currBot <= prevBot) {
+      patterns.push('Bullish Engulfing'); signal = 1
+    }
+    if (isBear && prev.close > prev.open && currTop >= prevTop && currBot <= prevBot) {
+      patterns.push('Bearish Engulfing'); signal = -1
+    }
+  }
+  return { signal, patterns, primary: patterns[0] || 'None' }
+}
+
 export class BotBlockInterpreter {
   constructor(ast, callbacks = {}) {
     this.ast = ast
     this.onLog = callbacks.onLog || (() => {})
     this.onNotify = callbacks.onNotify || (() => {})
+    this.accountBalance = Number(callbacks.accountBalance ?? 10000)
+    this.formFields = { ...(callbacks.formValues || {}) }
     this.vars = {}
     this.functions = new Map()
     this.smartRiskInstances = {}
@@ -35,6 +94,9 @@ export class BotBlockInterpreter {
       virtualLossStreak: 0,
       virtualWinStreak: 0,
       realTradesAfterWin: 0,
+      activeAccount: 'Main',
+      accountChanged: false,
+      lastPurchaseMain: true,
     }
     this.tradeOptions = {
       duration: 5,
@@ -64,6 +126,26 @@ export class BotBlockInterpreter {
     }
   }
 
+  _getCandles(interval = 'Default') {
+    const bucket = interval === '300' || interval === '5 minutes' ? 8 : interval === '900' ? 12 : 4
+    return buildCandlesFromTicks(this.ticks, bucket)
+  }
+
+  async runOnceAtStart() {
+    const skillBlocks = this.ast?.skills || []
+    this.skills.sequential = skillBlocks.some((s) => s.type === 'sequential_skill') || skillBlocks.length === 0
+    this.skills.multiContract = skillBlocks.some((s) => s.type === 'multi_contract_skill')
+
+    const ctx = { depth: 0 }
+    // Load defaults from any Form Builder blocks
+    for (const fb of this.ast?.floatingBlocks || []) {
+      if (fb?.type === 'form_builder_container' && Array.isArray(fb.stacks?.FIELDS)) {
+        await this.execStack(fb.stacks.FIELDS, ctx)
+      }
+    }
+    await this.execStack(this.ast?.runOnce || [], ctx)
+  }
+
   _ensureSmartRisk(varName = 'smartRisk') {
     if (!this.smartRiskInstances[varName]) {
       this.smartRiskInstances[varName] = {
@@ -89,16 +171,6 @@ export class BotBlockInterpreter {
       }
     }
     return this.smartRiskInstances[varName]
-  }
-
-  async runOnceAtStart() {
-    // Parse Skills
-    const skillBlocks = this.ast?.skills || []
-    this.skills.sequential = skillBlocks.some((s) => s.type === 'sequential_skill') || skillBlocks.length === 0
-    this.skills.multiContract = skillBlocks.some((s) => s.type === 'multi_contract_skill')
-
-    const ctx = { depth: 0 }
-    await this.execStack(this.ast?.runOnce || [], ctx)
   }
 
   async evalTradeOptions(ticks = []) {
@@ -405,7 +477,25 @@ export class BotBlockInterpreter {
         sr.totalProfit = +(sr.totalProfit + profit).toFixed(2)
         const effectiveTp = this.tradeOptions.takeProfitOverride || sr.takeProfit
 
-        if (isWin) {
+        if (sr.isMasaniello) {
+          sr.masRemainingTrades = Math.max(1, (sr.masRemainingTrades || sr.numTrades || 10) - 1)
+          if (isWin) {
+            sr.consecutiveLosses = 0
+            sr.consecutiveWins += 1
+            sr.masRemainingWins = Math.max(0, (sr.masRemainingWins || sr.expectedWins || 5) - 1)
+          } else {
+            sr.consecutiveWins = 0
+            sr.consecutiveLosses += 1
+          }
+          sr.masCurrentCap = Math.max(sr.investment, +(sr.masCurrentCap + profit).toFixed(2))
+          const ratio = Math.max(0.1, sr.masRemainingWins / sr.masRemainingTrades)
+          sr.currentStake = Math.max(0.35, +(sr.masCurrentCap * ratio * (1 / Math.max(0.2, sr.riskRatio || 0.95)) * 0.25).toFixed(2))
+          if (sr.masRemainingWins === 0) {
+            sr.isTakeProfit = true
+            sr.shouldContinue = false
+            return null
+          }
+        } else if (isWin) {
           sr.consecutiveLosses = 0
           sr.consecutiveWins += 1
           sr.martingaleLevel = 0
@@ -467,6 +557,81 @@ export class BotBlockInterpreter {
         this.onNotify({ color: 'blue', sound: 'Silent', text: msg })
         return null
       }
+
+      // ── FORM BUILDER STATEMENTS ──
+      case 'form_field': {
+        const label = String((await this.evalValue(inp.LABEL, ctx)) ?? '').trim()
+        const rawVal = await this.evalValue(inp.VALUE, ctx)
+        if (label && this.formFields[label] === undefined) {
+          this.formFields[label] = f.FIELD_TYPE === 'Number' ? Number(rawVal) || 0 : rawVal
+        }
+        return null
+      }
+      case 'form_alert': {
+        const title = String((await this.evalValue(inp.TITLE, ctx)) ?? '')
+        const msg = String((await this.evalValue(inp.MESSAGE, ctx)) ?? '')
+        const colorMap = { Warning: 'yellow', Info: 'blue', Error: 'red', Success: 'green' }
+        this.onNotify({ color: colorMap[f.ALERT_TYPE] || 'yellow', sound: 'Silent', text: `${title}: ${msg}` })
+        return null
+      }
+
+      // ── VIRTUAL HOOK STATEMENTS ──
+      case 'vh_reset': {
+        this.virtualHook.virtualLossStreak = 0
+        this.virtualHook.virtualWinStreak = 0
+        this.virtualHook.realTradesAfterWin = 0
+        this.onLog(`Virtual Hook (${f.VAR || 'virtualHook'}) réinitialisé.`, 'info')
+        return null
+      }
+      case 'vh_change_state': {
+        this.virtualHook.enabled = f.STATE !== 'Disabled'
+        return null
+      }
+      case 'vh_change_active_account': {
+        const nextAcc = f.ACCOUNT === 'Virtual' ? 'Virtual' : 'Main'
+        this.virtualHook.accountChanged = this.virtualHook.activeAccount !== nextAcc
+        this.virtualHook.activeAccount = nextAcc
+        return null
+      }
+      case 'vh_change_by': {
+        const val = await this.evalValue(inp.VALUE, ctx)
+        const fld = f.FIELD || 'Trigger'
+        if (fld === 'Trigger') this.virtualHook.trigger = Math.max(0, Number(this.virtualHook.trigger || 0) + (Number(val) || 0))
+        else if (fld === 'Fixed Stake') this.virtualHook.fixedStake = Math.max(0.35, Number(this.virtualHook.fixedStake || 0.5) + (Number(val) || 0))
+        else if (fld === 'Max. Negative Streak') this.virtualHook.maxNegativeStreak = Math.max(0, Number(this.virtualHook.maxNegativeStreak || 0) + (Number(val) || 0))
+        else if (fld === 'Start When' && (val === 'Loss' || val === 'Win' || val === 'loss' || val === 'win')) {
+          this.virtualHook.startWhen = String(val).toLowerCase()
+        }
+        return null
+      }
+
+      // ── TOOLS > TIME & MISC STATEMENTS ──
+      case 'time_run_after': {
+        const secs = Math.min(30, Math.max(0, Number(await this.evalValue(inp.SECONDS, ctx)) || 0))
+        if (secs > 0) await new Promise((r) => setTimeout(r, Math.min(secs * 1000, 1500)))
+        return await this.execStack(st.DO || [], ctx)
+      }
+      case 'notify_telegram': {
+        const msg = String((await this.evalValue(inp.MESSAGE, ctx)) ?? '')
+        const token = String((await this.evalValue(inp.TOKEN, ctx)) ?? '').trim()
+        const chatId = String((await this.evalValue(inp.CHAT_ID, ctx)) ?? '').trim()
+        this.onLog(`Telegram Alert: ${msg}`, 'info')
+        if (token && chatId && typeof fetch === 'function') {
+          fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chat_id: chatId, text: msg }),
+          }).catch(() => {})
+        }
+        return null
+      }
+      case 'misc_debug': {
+        const msg = String((await this.evalValue(inp.MESSAGE, ctx)) ?? '')
+        this.onLog(`[DEBUG:${String(f.LEVEL || 'info').toUpperCase()}] ${msg}`, f.LEVEL === 'error' ? 'error' : 'info')
+        return null
+      }
+      case 'misc_ignore_blocks':
+        return null
 
       default:
         return null
@@ -773,6 +938,20 @@ export class BotBlockInterpreter {
           stopLossGuard: Boolean(f.STOP_LOSS_GUARD),
         }
       }
+      case 'smart_risk_masaniello': {
+        const cap = Math.max(1, Number(await this.evalValue(inp.INITIAL_CAPITAL, ctx)) || 100)
+        const numTr = Math.max(1, Number(await this.evalValue(inp.NUM_TRADES, ctx)) || 10)
+        const expWins = Math.max(1, Math.min(numTr, Number(await this.evalValue(inp.EXPECTED_WINS, ctx)) || 5))
+        const riskRatio = Math.max(0.1, Number(await this.evalValue(inp.RISK_RATIO, ctx)) || 0.95)
+        return {
+          __isSmartRiskParams: true,
+          isMasaniello: true,
+          initialCapital: cap,
+          numTrades: numTr,
+          expectedWins: expWins,
+          riskRatio,
+        }
+      }
       case 'smart_risk_settings': {
         const p = (await this.evalValue(inp.PARAMETERS, ctx)) || {}
         const inv = Math.max(0.35, Number(await this.evalValue(inp.INVESTMENT, ctx)) || 1)
@@ -784,6 +963,14 @@ export class BotBlockInterpreter {
           investment: inv,
           takeProfit: tp,
           stopLoss: sl,
+          isMasaniello: Boolean(p.isMasaniello || f.MODE === 'Masaniello'),
+          initialCapital: p.initialCapital ?? 100,
+          masCurrentCap: p.initialCapital ?? 100,
+          numTrades: p.numTrades ?? 10,
+          masRemainingTrades: p.numTrades ?? 10,
+          expectedWins: p.expectedWins ?? 5,
+          masRemainingWins: p.expectedWins ?? 5,
+          riskRatio: p.riskRatio ?? 0.95,
           compoundLevel: p.compoundLevel ?? 0,
           factor: p.factor ?? 2.2,
           startAfterLoss: p.startAfterLoss ?? 1,
@@ -791,7 +978,7 @@ export class BotBlockInterpreter {
           maxLevel: p.maxLevel ?? 5,
           resetOnMaxLevel: p.resetOnMaxLevel ?? true,
           stopLossGuard: p.stopLossGuard ?? false,
-          currentStake: inv,
+          currentStake: p.isMasaniello ? Math.max(0.35, +((p.initialCapital || 100) * 0.05).toFixed(2)) : inv,
           martingaleLevel: 0,
           consecutiveLosses: 0,
           consecutiveWins: 0,
@@ -872,6 +1059,239 @@ export class BotBlockInterpreter {
         const evens = last.filter((d) => d % 2 === 0).length
         return Math.round(50 + Math.abs(evens - last.length / 2) * 3)
       }
+
+      // ── FORM BUILDER QUERIES ──
+      case 'form_query': {
+        const key = String(f.FIELD || 'Field Name').trim()
+        return this.formFields[key] ?? 0
+      }
+
+      // ── ANALYSIS > TICKS ADVANCED ──
+      case 'ticks_list':
+        return this.ticks.slice()
+      case 'ticks_string_list':
+        return this.ticks.map((t) => Number(t).toFixed(3))
+      case 'last_color_ticks':
+        return this.ticks.map((t, i) => (i === 0 ? 'gray' : t > this.ticks[i - 1] ? 'green' : t < this.ticks[i - 1] ? 'red' : 'gray'))
+      case 'last_digit_list':
+        return this.ticks.map(getLastDigit)
+      case 'last_color_digits':
+        return this.ticks.map((t, i) => {
+          const d = getLastDigit(t)
+          return i === 0 ? 'gray' : t > this.ticks[i - 1] ? `green:${d}` : `red:${d}`
+        })
+      case 'check_digit_color_pattern': {
+        const inList = (await this.evalValue(inp.INPUT_LIST, ctx)) || []
+        const pat = (await this.evalValue(inp.DIGIT_COLOR_LIST, ctx)) || []
+        if (!Array.isArray(inList) || !Array.isArray(pat) || pat.length === 0 || inList.length < pat.length) return false
+        const tail = inList.slice(-pat.length)
+        return pat.every((p, idx) => String(tail[idx]) === String(p))
+      }
+
+      // ── ANALYSIS > CANDLES ──
+      case 'candles_list':
+        return this._getCandles(f.INTERVAL || 'Default')
+      case 'candles_make_list': {
+        const cs = this._getCandles(f.INTERVAL || 'Default')
+        const fld = String(f.FIELD || 'Open').toLowerCase()
+        return cs.map((c) => Number(c[fld] ?? c.open))
+      }
+      case 'candles_get_from_end': {
+        const cs = this._getCandles(f.INTERVAL || 'Default')
+        const idxFromEnd = Math.max(1, Number(await this.evalValue(inp.INDEX, ctx)) || 1)
+        return cs[Math.max(0, cs.length - idxFromEnd)] || cs[cs.length - 1]
+      }
+      case 'candles_read_field': {
+        const cs = this._getCandles(f.INTERVAL || 'Default')
+        const idxFromEnd = Math.max(1, Number(await this.evalValue(inp.INDEX, ctx)) || 1)
+        const candle = cs[Math.max(0, cs.length - idxFromEnd)] || cs[cs.length - 1]
+        const fld = String(f.FIELD || 'Open').toLowerCase()
+        return Number(candle?.[fld] ?? candle?.open ?? 0)
+      }
+      case 'candle_colors':
+        return this._getCandles(f.INTERVAL || 'Default').map((c) => (c.close >= c.open ? 'green' : 'red'))
+      case 'is_candle_black': {
+        const candle = (await this.evalValue(inp.CANDLE, ctx)) || this._getCandles('Default').slice(-1)[0]
+        return Boolean(candle && candle.close < candle.open)
+      }
+
+      // ── ANALYSIS > CANDLE PATTERNS BETA ──
+      case 'candle_pattern_signal': {
+        const t = (await this.evalValue(inp.TARGET, ctx)) || this._getCandles('Default')
+        return detectPatternsOnCandles(t).signal
+      }
+      case 'candle_detected_pattern': {
+        const t = (await this.evalValue(inp.TARGET, ctx)) || this._getCandles('Default')
+        return detectPatternsOnCandles(t).primary
+      }
+      case 'candle_all_patterns': {
+        const t = (await this.evalValue(inp.TARGET, ctx)) || this._getCandles('Default')
+        return detectPatternsOnCandles(t).patterns
+      }
+      case 'candle_is_pattern': {
+        const t = (await this.evalValue(inp.TARGET, ctx)) || this._getCandles('Default')
+        return detectPatternsOnCandles(t).patterns.includes(f.PATTERN || 'Bullish Marubozu')
+      }
+      case 'candle_body_size':
+      case 'candle_range':
+      case 'candle_upper_shadow':
+      case 'candle_lower_shadow':
+      case 'candle_body_pct':
+      case 'candle_midpoint':
+      case 'candle_body_top':
+      case 'candle_body_bottom': {
+        const raw = (await this.evalValue(inp.TARGET, ctx)) || this._getCandles('Default').slice(-1)[0]
+        const c = Array.isArray(raw) ? raw[raw.length - 1] : raw
+        if (!c) return 0
+        const body = Math.abs(c.close - c.open)
+        const range = Math.max(1e-9, c.high - c.low)
+        switch (blk.type) {
+          case 'candle_body_size': return +body.toFixed(5)
+          case 'candle_range': return +(c.high - c.low).toFixed(5)
+          case 'candle_upper_shadow': return +(c.high - Math.max(c.open, c.close)).toFixed(5)
+          case 'candle_lower_shadow': return +(Math.min(c.open, c.close) - c.low).toFixed(5)
+          case 'candle_body_pct': return +((body / range) * 100).toFixed(2)
+          case 'candle_midpoint': return +((c.high + c.low) / 2).toFixed(5)
+          case 'candle_body_top': return Math.max(c.open, c.close)
+          case 'candle_body_bottom': return Math.min(c.open, c.close)
+          default: return 0
+        }
+      }
+      case 'candle_is_doji': {
+        const raw = (await this.evalValue(inp.CANDLE, ctx)) || this._getCandles('Default').slice(-1)[0]
+        const c = Array.isArray(raw) ? raw[raw.length - 1] : raw
+        const thresh = Number(await this.evalValue(inp.THRESHOLD, ctx)) || 10
+        if (!c) return false
+        const pct = (Math.abs(c.close - c.open) / Math.max(1e-9, c.high - c.low)) * 100
+        return pct <= thresh
+      }
+      case 'candle_trend_direction': {
+        const raw = (await this.evalValue(inp.TARGET, ctx)) || this._getCandles('Default')
+        const cs = Array.isArray(raw) ? raw : [raw]
+        if (cs.length < 2) return 'sideways'
+        const last = cs[cs.length - 1], prev = cs[cs.length - 2]
+        return last.close > prev.close ? 'up' : last.close < prev.close ? 'down' : 'sideways'
+      }
+      case 'candle_consec_bullish':
+      case 'candle_consec_bearish': {
+        const raw = (await this.evalValue(inp.TARGET, ctx)) || this._getCandles('Default')
+        const cs = Array.isArray(raw) ? raw : [raw]
+        let count = 0
+        const wantBull = blk.type === 'candle_consec_bullish'
+        for (let idx = cs.length - 1; idx >= 0; idx--) {
+          const ok = wantBull ? cs[idx].close > cs[idx].open : cs[idx].close < cs[idx].open
+          if (!ok) break
+          count += 1
+        }
+        return count
+      }
+      case 'candle_has_gap_up':
+      case 'candle_has_gap_down': {
+        const prev = await this.evalValue(inp.PREV, ctx)
+        const curr = await this.evalValue(inp.CURR, ctx)
+        if (!prev || !curr) return false
+        return blk.type === 'candle_has_gap_up' ? curr.low > prev.high : curr.high < prev.low
+      }
+      case 'candle_engulfs':
+      case 'candle_contains': {
+        const outer = await this.evalValue(inp.OUTER, ctx)
+        const inner = await this.evalValue(inp.INNER, ctx)
+        if (!outer || !inner) return false
+        if (blk.type === 'candle_contains') return outer.high >= inner.high && outer.low <= inner.low
+        return Math.max(outer.open, outer.close) >= Math.max(inner.open, inner.close) && Math.min(outer.open, outer.close) <= Math.min(inner.open, inner.close)
+      }
+      case 'candle_avg_body_size':
+      case 'candle_avg_range':
+      case 'candle_highest_high':
+      case 'candle_lowest_low': {
+        const raw = (await this.evalValue(inp.TARGET, ctx)) || this._getCandles('Default')
+        const cs = Array.isArray(raw) ? raw : [raw]
+        if (!cs.length) return 0
+        if (blk.type === 'candle_highest_high') return Math.max(...cs.map((c) => c.high))
+        if (blk.type === 'candle_lowest_low') return Math.min(...cs.map((c) => c.low))
+        if (blk.type === 'candle_avg_range') return +(cs.reduce((s, c) => s + (c.high - c.low), 0) / cs.length).toFixed(5)
+        return +(cs.reduce((s, c) => s + Math.abs(c.close - c.open), 0) / cs.length).toFixed(5)
+      }
+
+      // ── ANALYSIS > INDICATORS & TREND ──
+      case 'indicator_sma':
+      case 'indicator_ema':
+      case 'indicator_rsi':
+      case 'indicator_bb': {
+        const raw = (await this.evalValue(inp.INPUT, ctx)) || this.ticks
+        const nums = Array.isArray(raw) ? raw.map(Number).filter((x) => !Number.isNaN(x)) : this.ticks
+        const period = Math.max(2, Number(await this.evalValue(inp.PERIOD_VAL, ctx)) || 14)
+        const slice = nums.slice(-period)
+        if (!slice.length) return 0
+        const sma = slice.reduce((s, v) => s + v, 0) / slice.length
+        if (blk.type === 'indicator_sma') return +sma.toFixed(4)
+        if (blk.type === 'indicator_ema') {
+          const k = 2 / (period + 1)
+          let ema = slice[0]
+          for (let j = 1; j < slice.length; j++) ema = slice[j] * k + ema * (1 - k)
+          return +ema.toFixed(4)
+        }
+        if (blk.type === 'indicator_rsi') {
+          let gains = 0, losses = 0
+          for (let j = 1; j < slice.length; j++) {
+            const diff = slice[j] - slice[j - 1]
+            if (diff > 0) gains += diff
+            else losses += Math.abs(diff)
+          }
+          if (losses === 0) return 100
+          const rs = gains / losses
+          return +(100 - 100 / (1 + rs)).toFixed(2)
+        }
+        const std = Math.sqrt(slice.reduce((s, v) => s + Math.pow(v - sma, 2), 0) / slice.length)
+        if (f.BAND === 'Upper') return +(sma + 2 * std).toFixed(4)
+        if (f.BAND === 'Lower') return +(sma - 2 * std).toFixed(4)
+        return +sma.toFixed(4)
+      }
+      case 'trend_strength': {
+        const last = this.ticks.slice(-10)
+        if (last.length < 2) return 50
+        let up = 0
+        for (let j = 1; j < last.length; j++) if (last[j] > last[j - 1]) up += 1
+        return Math.round((up / (last.length - 1)) * 100)
+      }
+
+      // ── VIRTUAL HOOK QUERIES ──
+      case 'vh_start_when_val':
+        return f.START_WHEN === 'Win' ? 'win' : 'loss'
+      case 'vh_query': {
+        switch (f.QUERY) {
+          case 'Trigger': return Number(this.virtualHook.trigger || 1)
+          case 'Fixed Stake': return Number(this.virtualHook.fixedStake || 0.5)
+          case 'State': return this.virtualHook.enabled ? 'Enabled' : 'Disabled'
+          case 'Active Account': return this.virtualHook.activeAccount || 'Main'
+          default: return this.virtualHook.startWhen || 'loss'
+        }
+      }
+      case 'vh_active_account':
+        return this.virtualHook.activeAccount || 'Main'
+      case 'vh_account_changed':
+        return Boolean(this.virtualHook.accountChanged)
+      case 'vh_last_purchase_main':
+        return Boolean(this.virtualHook.lastPurchaseMain)
+
+      // ── TOOLS > TIME & MISC VALUES ──
+      case 'time_epoch':
+        return Math.floor(Date.now() / 1000)
+      case 'time_to_timestamp': {
+        const str = String((await this.evalValue(inp.DATE_STR, ctx)) ?? '').trim()
+        const ms = Date.parse(str.replace(' ', 'T'))
+        return Number.isNaN(ms) ? Math.floor(Date.now() / 1000) : Math.floor(ms / 1000)
+      }
+      case 'time_to_datetime': {
+        const ep = Number(await this.evalValue(inp.EPOCH, ctx)) || Math.floor(Date.now() / 1000)
+        return new Date(ep * 1000).toISOString().replace('T', ' ').slice(0, 19)
+      }
+      case 'misc_balance':
+        return f.TYPE === 'number' ? Number(this.accountBalance) : Number(this.accountBalance).toFixed(2)
+      case 'misc_total_profit':
+        return Number(this.sessionStats.profit || 0)
+      case 'misc_num_runs':
+        return Number(this.sessionStats.runs || 0)
 
       default:
         return null

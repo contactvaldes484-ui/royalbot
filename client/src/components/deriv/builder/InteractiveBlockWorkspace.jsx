@@ -274,6 +274,20 @@ export default function InteractiveBlockWorkspace({
       return
     }
     if (node.kind === 'statement') {
+      if (['form_field', 'form_separator', 'form_text', 'form_alert'].includes(node.type)) {
+        const hasFormContainer = (ast.floatingBlocks || []).some((b) => b.type === 'form_builder_container')
+        if (hasFormContainer) {
+          onChangeAst({
+            ...ast,
+            floatingBlocks: (ast.floatingBlocks || []).map((b) =>
+              b.type === 'form_builder_container'
+                ? { ...b, stacks: { ...(b.stacks || {}), FIELDS: [...(b.stacks?.FIELDS || []), node] } }
+                : b
+            ),
+          })
+          return
+        }
+      }
       const target = ['runOnce', 'tradeOptions', 'beforePurchase', 'duringPurchase', 'afterPurchase'].includes(selectedSlotKey)
         ? selectedSlotKey
         : 'beforePurchase'
@@ -1336,20 +1350,463 @@ export default function InteractiveBlockWorkspace({
           </div>
         )
 
-      // ── ANALYSIS / NEURONAL / FORM ──
+      // ── ANALYSIS / NEURONAL / FORM BUILDER / CANDLES / VH / TIME / MISC ──
       case 'last_digit':
       case 'last_tick':
       case 'last_4_pattern':
-      case 'confidence_score': {
-        const mapLbl = { last_digit: 'Last Digit', last_tick: 'Last Tick', last_4_pattern: 'Last 4 Digits Pattern', confidence_score: 'Confidence Score (%)' }
-        return <div {...shellProps} className="inline-flex items-center px-2.5 py-1 rounded border text-[11px] font-bold"><span>{mapLbl[blk.type]}</span><RemoveBtn /></div>
+      case 'confidence_score':
+      case 'ticks_list':
+      case 'ticks_string_list':
+      case 'last_color_ticks':
+      case 'last_digit_list':
+      case 'last_color_digits':
+      case 'vh_active_account':
+      case 'vh_account_changed':
+      case 'vh_last_purchase_main':
+      case 'time_epoch':
+      case 'misc_total_profit':
+      case 'misc_num_runs':
+      case 'trend_strength': {
+        const mapLbl = {
+          last_digit: 'Last Digit',
+          last_tick: 'Last Tick',
+          last_4_pattern: 'Last 4 Digits Pattern',
+          confidence_score: 'Confidence Score (%)',
+          ticks_list: 'Ticks List',
+          ticks_string_list: 'Ticks String List',
+          last_color_ticks: 'Last Color Ticks',
+          last_digit_list: 'Last Digit List',
+          last_color_digits: 'Last Color Digits',
+          vh_active_account: 'Active Account',
+          vh_account_changed: 'Active Account has Changed',
+          vh_last_purchase_main: 'Last purchase was executed with Main Account',
+          time_epoch: 'Seconds Since Epoch',
+          misc_total_profit: 'Total Profit',
+          misc_num_runs: 'No. Of Runs',
+          trend_strength: 'Trend Strength (%)',
+        }
+        return <div {...shellProps} className="inline-flex items-center px-2.5 py-1 rounded border text-[11px] font-semibold"><span>{mapLbl[blk.type]}</span><RemoveBtn /></div>
       }
+
       case 'tick_history_list':
         return <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-bold"><span>Ticks List</span><ValueSocket parentId={blk.id} inputKey="COUNT" valueBlock={inp.COUNT} /><RemoveBtn /></div>
+
       case 'check_direction':
         return <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-bold"><span>Direction is</span><PillSelect value={f.DIRECTION || 'rise'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'DIRECTION', v)} options={[{ value: 'rise', label: 'Rise' }, { value: 'fall', label: 'Fall' }]} /><RemoveBtn /></div>
+
+      case 'check_digit_color_pattern':
+        return (
+          <div {...shellProps} className="inline-flex flex-col gap-1 px-2.5 py-2 rounded border text-[11px]">
+            <div className="flex items-center justify-between gap-2 font-semibold"><span>Check Digit Color Pattern</span><RemoveBtn /></div>
+            <div className="flex items-center justify-between gap-2"><span>Input List</span><ValueSocket parentId={blk.id} inputKey="INPUT_LIST" valueBlock={inp.INPUT_LIST} /></div>
+            <div className="flex items-center justify-between gap-2"><span>Digit Color List</span><ValueSocket parentId={blk.id} inputKey="DIGIT_COLOR_LIST" valueBlock={inp.DIGIT_COLOR_LIST} /></div>
+          </div>
+        )
+
+      // ── CANDLES (Image 19) ──
+      case 'candles_list':
+      case 'candle_colors':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold">
+            <span>{blk.type === 'candles_list' ? 'Candles List  with interval:' : 'Candle Colors  with interval:'}</span>
+            <PillSelect value={f.INTERVAL || 'Default'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'INTERVAL', v)} options={[{ value: 'Default', label: 'Default' }, { value: '60', label: '1 minute' }, { value: '300', label: '5 minutes' }, { value: '900', label: '15 minutes' }]} />
+            <RemoveBtn />
+          </div>
+        )
+
+      case 'candles_make_list':
+        return (
+          <div {...shellProps} className="inline-flex flex-col gap-1 px-2.5 py-1.5 rounded border text-[11px]">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span>Make a List of</span>
+              <PillSelect value={f.FIELD || 'Open'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'FIELD', v)} options={[{ value: 'Open', label: 'Open' }, { value: 'High', label: 'High' }, { value: 'Low', label: 'Low' }, { value: 'Close', label: 'Close' }]} />
+              <span>values in candles list</span>
+              <RemoveBtn />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span>with interval:</span>
+              <PillSelect value={f.INTERVAL || 'Default'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'INTERVAL', v)} options={[{ value: 'Default', label: 'Default' }, { value: '60', label: '1 minute' }, { value: '300', label: '5 minutes' }]} />
+            </div>
+          </div>
+        )
+
+      case 'candles_get_from_end':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] flex-wrap">
+            <span>in candle list get # from end</span>
+            <ValueSocket parentId={blk.id} inputKey="INDEX" valueBlock={inp.INDEX} />
+            <span>with interval:</span>
+            <PillSelect value={f.INTERVAL || 'Default'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'INTERVAL', v)} options={[{ value: 'Default', label: 'Default' }, { value: '60', label: '1 minute' }, { value: '300', label: '5 minutes' }]} />
+            <RemoveBtn />
+          </div>
+        )
+
+      case 'candles_read_field':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] flex-wrap">
+            <span>In candles list read</span>
+            <PillSelect value={f.FIELD || 'Open'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'FIELD', v)} options={[{ value: 'Open', label: 'Open' }, { value: 'High', label: 'High' }, { value: 'Low', label: 'Low' }, { value: 'Close', label: 'Close' }]} />
+            <span># from end</span>
+            <ValueSocket parentId={blk.id} inputKey="INDEX" valueBlock={inp.INDEX} />
+            <span>with interval:</span>
+            <PillSelect value={f.INTERVAL || 'Default'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'INTERVAL', v)} options={[{ value: 'Default', label: 'Default' }, { value: '60', label: '1 minute' }, { value: '300', label: '5 minutes' }]} />
+            <RemoveBtn />
+          </div>
+        )
+
+      case 'is_candle_black':
+        return <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px]"><span>is candle black?</span><ValueSocket parentId={blk.id} inputKey="CANDLE" valueBlock={inp.CANDLE} /><RemoveBtn /></div>
+
+      // ── CANDLE PATTERNS BETA (Images 20-24) ──
+      case 'candle_pattern_signal':
+      case 'candle_detected_pattern':
+      case 'candle_all_patterns':
+      case 'candle_body_size':
+      case 'candle_range':
+      case 'candle_upper_shadow':
+      case 'candle_lower_shadow':
+      case 'candle_body_pct':
+      case 'candle_midpoint':
+      case 'candle_body_top':
+      case 'candle_body_bottom':
+      case 'candle_trend_direction':
+      case 'candle_consec_bullish':
+      case 'candle_consec_bearish':
+      case 'candle_avg_body_size':
+      case 'candle_avg_range':
+      case 'candle_highest_high':
+      case 'candle_lowest_low': {
+        const cpMap = {
+          candle_pattern_signal: 'Candle - Pattern Signal in',
+          candle_detected_pattern: 'Candle - Detected Pattern in',
+          candle_all_patterns: 'Candle - All Patterns in',
+          candle_body_size: 'Candle - Body Size of',
+          candle_range: 'Candle - Range (High - Low) of',
+          candle_upper_shadow: 'Candle - Upper Shadow of',
+          candle_lower_shadow: 'Candle - Lower Shadow of',
+          candle_body_pct: 'Candle - Body % of Range of',
+          candle_midpoint: 'Candle - Midpoint of',
+          candle_body_top: 'Candle - Body Top of',
+          candle_body_bottom: 'Candle - Body Bottom of',
+          candle_trend_direction: 'Candle - Trend Direction in',
+          candle_consec_bullish: 'Candle - Consecutive Bullish Count in',
+          candle_consec_bearish: 'Candle - Consecutive Bearish Count in',
+          candle_avg_body_size: 'Candle - Avg Body Size in',
+          candle_avg_range: 'Candle - Avg Range in',
+          candle_highest_high: 'Candle - Highest High in',
+          candle_lowest_low: 'Candle - Lowest Low in',
+        }
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold">
+            <span className="px-1.5 py-0.5 rounded bg-violet-600 text-white text-[9px] font-extrabold uppercase">BETA</span>
+            <span>{cpMap[blk.type]}</span>
+            <ValueSocket parentId={blk.id} inputKey="TARGET" valueBlock={inp.TARGET} />
+            <RemoveBtn />
+          </div>
+        )
+      }
+
+      case 'candle_is_pattern':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold flex-wrap">
+            <span className="px-1.5 py-0.5 rounded bg-violet-600 text-white text-[9px] font-extrabold uppercase">BETA</span>
+            <span>Candle - Is Pattern</span>
+            <PillSelect
+              value={f.PATTERN || 'Bullish Marubozu'}
+              disabled={!canEdit}
+              style={{ backgroundColor: theme.pill }}
+              onChange={(v) => updateBlockField(blk.id, 'PATTERN', v)}
+              options={[
+                { value: 'Bullish Marubozu', label: 'Bullish Marubozu' },
+                { value: 'Bearish Marubozu', label: 'Bearish Marubozu' },
+                { value: 'Doji', label: 'Doji' },
+                { value: 'Hammer', label: 'Hammer' },
+                { value: 'Inverted Hammer', label: 'Inverted Hammer' },
+                { value: 'Shooting Star', label: 'Shooting Star' },
+                { value: 'Bullish Engulfing', label: 'Bullish Engulfing' },
+                { value: 'Bearish Engulfing', label: 'Bearish Engulfing' },
+                { value: 'Spinning Top', label: 'Spinning Top' },
+              ]}
+            />
+            <span>in</span>
+            <ValueSocket parentId={blk.id} inputKey="TARGET" valueBlock={inp.TARGET} />
+            <RemoveBtn />
+          </div>
+        )
+
+      case 'candle_is_doji':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold flex-wrap">
+            <span className="px-1.5 py-0.5 rounded bg-violet-600 text-white text-[9px] font-extrabold uppercase">BETA</span>
+            <span>Candle - Is Doji</span>
+            <ValueSocket parentId={blk.id} inputKey="CANDLE" valueBlock={inp.CANDLE} />
+            <span>with body threshold</span>
+            <ValueSocket parentId={blk.id} inputKey="THRESHOLD" valueBlock={inp.THRESHOLD} />
+            <RemoveBtn />
+          </div>
+        )
+
+      case 'candle_has_gap_up':
+      case 'candle_has_gap_down':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold flex-wrap">
+            <span className="px-1.5 py-0.5 rounded bg-violet-600 text-white text-[9px] font-extrabold uppercase">BETA</span>
+            <span>{blk.type === 'candle_has_gap_up' ? 'Candle - Has Gap Up — Prev' : 'Candle - Has Gap Down — Prev'}</span>
+            <ValueSocket parentId={blk.id} inputKey="PREV" valueBlock={inp.PREV} />
+            <span>Curr</span>
+            <ValueSocket parentId={blk.id} inputKey="CURR" valueBlock={inp.CURR} />
+            <RemoveBtn />
+          </div>
+        )
+
+      case 'candle_engulfs':
+      case 'candle_contains':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold flex-wrap">
+            <span className="px-1.5 py-0.5 rounded bg-violet-600 text-white text-[9px] font-extrabold uppercase">BETA</span>
+            <span>{blk.type === 'candle_engulfs' ? 'Candle - Engulfs — Outer' : 'Candle - Contains — Outer'}</span>
+            <ValueSocket parentId={blk.id} inputKey="OUTER" valueBlock={inp.OUTER} />
+            <span>Inner</span>
+            <ValueSocket parentId={blk.id} inputKey="INNER" valueBlock={inp.INNER} />
+            <RemoveBtn />
+          </div>
+        )
+
+      // ── INDICATORS ──
+      case 'indicator_sma':
+      case 'indicator_ema':
+      case 'indicator_rsi':
+      case 'indicator_bb': {
+        const indLabel = { indicator_sma: 'SMA', indicator_ema: 'EMA', indicator_rsi: 'RSI', indicator_bb: 'Bollinger Bands' }[blk.type]
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold flex-wrap">
+            <span>{indLabel}</span>
+            {blk.type === 'indicator_bb' && (
+              <PillSelect value={f.BAND || 'Middle'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'BAND', v)} options={[{ value: 'Upper', label: 'Upper' }, { value: 'Middle', label: 'Middle' }, { value: 'Lower', label: 'Lower' }]} />
+            )}
+            <span>Input:</span><ValueSocket parentId={blk.id} inputKey="INPUT" valueBlock={inp.INPUT} />
+            <span>Period:</span><ValueSocket parentId={blk.id} inputKey="PERIOD_VAL" valueBlock={inp.PERIOD_VAL} />
+            <RemoveBtn />
+          </div>
+        )
+      }
+
+      // ── FORM BUILDER (Images 16-17) ──
+      case 'form_builder_container':
+        return (
+          <div {...shellProps} className="rounded-xl border shadow-xl text-[11px] min-w-[330px] overflow-visible">
+            <div className="px-3.5 py-2 flex items-center gap-2 font-bold">
+              <span>Form Builder</span>
+              <span className="px-1.5 py-0.5 rounded bg-violet-600 text-white text-[9px] font-extrabold uppercase">BETA</span>
+              <span className="text-[10px] text-slate-400 font-mono">{f.FORM_ID || '#U800'}</span>
+              <div className="ml-auto"><RemoveBtn /></div>
+            </div>
+            <div className="px-3.5 space-y-1.5 pb-2">
+              <div className="flex items-center gap-2"><span className="w-16 font-semibold">Title</span><ValueSocket parentId={blk.id} inputKey="TITLE" valueBlock={inp.TITLE} /></div>
+              <div className="flex items-center gap-2"><span className="w-16 font-semibold">Description</span><ValueSocket parentId={blk.id} inputKey="DESCRIPTION" valueBlock={inp.DESCRIPTION} /></div>
+              <div className="font-semibold pt-1">Fields:</div>
+              <StackDropzone blocks={st.FIELDS} parentId={blk.id} subKey="FIELDS" onDropBlock={() => dropIntoBlockStack(blk.id, 'FIELDS')} emptyLabel="Drop Form Field / Alert / Separator here" />
+            </div>
+          </div>
+        )
+
+      case 'form_field':
+        return (
+          <div {...shellProps} className="rounded-lg border px-3 py-2 text-[11px] space-y-1.5 min-w-[240px]">
+            <div className="flex items-center gap-2 font-bold">
+              <span>Form Field</span>
+              <PillSelect value={f.FIELD_TYPE || 'Number'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'FIELD_TYPE', v)} options={[{ value: 'Number', label: 'Number' }, { value: 'Text', label: 'Text' }, { value: 'Checkbox', label: 'Checkbox' }]} />
+              <span className="px-1.5 py-0.5 rounded bg-violet-600 text-white text-[9px] font-extrabold uppercase">BETA</span>
+              <div className="ml-auto"><RemoveBtn /></div>
+            </div>
+            <div className="flex items-center gap-2"><span className="w-12">Label</span><ValueSocket parentId={blk.id} inputKey="LABEL" valueBlock={inp.LABEL} /></div>
+            <div className="flex items-center gap-2"><span className="w-12">Value</span><ValueSocket parentId={blk.id} inputKey="VALUE" valueBlock={inp.VALUE} /></div>
+          </div>
+        )
+
+      case 'form_separator':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-2 px-3 py-1 rounded border text-[11px] font-semibold">
+            <span>Form - Separator</span>
+            <input type="text" disabled={!canEdit || opts.isFlyout} value={f.TITLE || 'Sección'} onChange={(e) => updateBlockField(blk.id, 'TITLE', e.target.value)} className="w-20 px-1.5 py-0.5 rounded bg-white/90 text-slate-900 font-bold text-[11px] outline-none" />
+            <span className="px-1.5 py-0.5 rounded bg-violet-600 text-white text-[9px] font-extrabold uppercase">BETA</span>
+            <RemoveBtn />
+          </div>
+        )
+
+      case 'form_text':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-2 px-3 py-1 rounded border text-[11px] font-semibold">
+            <span>Form - Text</span>
+            <input type="text" disabled={!canEdit || opts.isFlyout} value={f.TEXT || ''} onChange={(e) => updateBlockField(blk.id, 'TEXT', e.target.value)} className="w-20 px-1.5 py-0.5 rounded bg-white/90 text-slate-900 font-bold text-[11px] outline-none" />
+            <span className="px-1.5 py-0.5 rounded bg-violet-600 text-white text-[9px] font-extrabold uppercase">BETA</span>
+            <RemoveBtn />
+          </div>
+        )
+
+      case 'form_alert':
+        return (
+          <div {...shellProps} className="rounded-lg border-2 border-amber-400 px-3 py-2 text-[11px] space-y-1.5 min-w-[250px]">
+            <div className="flex items-center gap-2 font-bold">
+              <span>Form - Alert</span>
+              <PillSelect value={f.ALERT_TYPE || 'Warning'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'ALERT_TYPE', v)} options={[{ value: 'Warning', label: 'Warning' }, { value: 'Info', label: 'Info' }, { value: 'Error', label: 'Error' }, { value: 'Success', label: 'Success' }]} />
+              <span className="px-1.5 py-0.5 rounded bg-violet-600 text-white text-[9px] font-extrabold uppercase">BETA</span>
+              <div className="ml-auto"><RemoveBtn /></div>
+            </div>
+            <div className="flex items-center gap-2"><span className="w-14">Title</span><ValueSocket parentId={blk.id} inputKey="TITLE" valueBlock={inp.TITLE} /></div>
+            <div className="flex items-center gap-2"><span className="w-14">Message</span><ValueSocket parentId={blk.id} inputKey="MESSAGE" valueBlock={inp.MESSAGE} /></div>
+          </div>
+        )
+
+      case 'form_query':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold flex-wrap">
+            <span>Form - Query</span>
+            <input type="text" disabled={!canEdit || opts.isFlyout} value={f.FIELD || 'Field Name'} onChange={(e) => updateBlockField(blk.id, 'FIELD', e.target.value)} className="w-24 px-1.5 py-0.5 rounded bg-white/90 text-slate-900 font-bold text-[11px] outline-none" />
+            <span>from</span>
+            <PillSelect value={f.FORM || 'Active form'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'FORM', v)} options={[{ value: 'Active form', label: 'Active form' }]} />
+            <span className="px-1.5 py-0.5 rounded bg-violet-600 text-white text-[9px] font-extrabold uppercase">BETA</span>
+            <RemoveBtn />
+          </div>
+        )
+
       case 'form_input_field':
         return <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-bold"><span>Form Input</span><PillSelect value={f.VAR || 'item'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'VAR', v)} options={varOpts} /><span>=</span><ValueSocket parentId={blk.id} inputKey="DEFAULT" valueBlock={inp.DEFAULT} /><RemoveBtn /></div>
+
+      // ── MASANIELLO (Image 25) ──
+      case 'smart_risk_masaniello':
+        return (
+          <div {...shellProps} className="inline-flex flex-col gap-1.5 px-3 py-2.5 rounded-lg border text-[11px] min-w-[255px]">
+            <div className="flex items-center justify-between font-bold"><span>Smart Risk Parameters - Masaniello</span><RemoveBtn /></div>
+            <div className="flex items-center justify-between gap-3"><span>Initial Capital ($)</span><ValueSocket parentId={blk.id} inputKey="INITIAL_CAPITAL" valueBlock={inp.INITIAL_CAPITAL} /></div>
+            <div className="flex items-center justify-between gap-3"><span>Number of Trades</span><ValueSocket parentId={blk.id} inputKey="NUM_TRADES" valueBlock={inp.NUM_TRADES} /></div>
+            <div className="flex items-center justify-between gap-3"><span>Expected Wins</span><ValueSocket parentId={blk.id} inputKey="EXPECTED_WINS" valueBlock={inp.EXPECTED_WINS} /></div>
+            <div className="flex items-center justify-between gap-3"><span>Risk Ratio</span><ValueSocket parentId={blk.id} inputKey="RISK_RATIO" valueBlock={inp.RISK_RATIO} /></div>
+          </div>
+        )
+
+      // ── VIRTUAL HOOK ADVANCED BLOCKS (Images 27-28) ──
+      case 'vh_reset':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold">
+            <span>Virtual Hook - Reset</span>
+            <PillSelect value={f.VAR || 'virtualHook'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'VAR', v)} options={[{ value: 'virtualHook', label: 'virtualHook' }]} />
+            <RemoveBtn />
+          </div>
+        )
+      case 'vh_start_when_val':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold">
+            <span>Start When</span>
+            <PillSelect value={f.START_WHEN || 'Loss'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'START_WHEN', v)} options={[{ value: 'Loss', label: 'Loss' }, { value: 'Win', label: 'Win' }]} />
+            <RemoveBtn />
+          </div>
+        )
+      case 'vh_query':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold flex-wrap">
+            <span>Virtual Hook - Query</span>
+            <PillSelect value={f.QUERY || 'Start When'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'QUERY', v)} options={[{ value: 'Start When', label: 'Start When' }, { value: 'Trigger', label: 'Trigger' }, { value: 'Fixed Stake', label: 'Fixed Stake' }, { value: 'State', label: 'State' }, { value: 'Active Account', label: 'Active Account' }]} />
+            <span>from instance</span>
+            <PillSelect value={f.VAR || 'virtualHook'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'VAR', v)} options={[{ value: 'virtualHook', label: 'virtualHook' }]} />
+            <RemoveBtn />
+          </div>
+        )
+      case 'vh_change_by':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold flex-wrap">
+            <span>Virtual Hook - Change</span>
+            <PillSelect value={f.FIELD || 'Start When'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'FIELD', v)} options={[{ value: 'Start When', label: 'Start When' }, { value: 'Trigger', label: 'Trigger' }, { value: 'Fixed Stake', label: 'Fixed Stake' }, { value: 'Max. Negative Streak', label: 'Max. Negative Streak' }]} />
+            <span>by</span>
+            <ValueSocket parentId={blk.id} inputKey="VALUE" valueBlock={inp.VALUE} />
+            <span>on instance</span>
+            <PillSelect value={f.VAR || 'virtualHook'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'VAR', v)} options={[{ value: 'virtualHook', label: 'virtualHook' }]} />
+            <RemoveBtn />
+          </div>
+        )
+      case 'vh_change_state':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold flex-wrap">
+            <span>Virtual Hook - Change state to</span>
+            <PillSelect value={f.STATE || 'Enabled'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'STATE', v)} options={[{ value: 'Enabled', label: 'Enabled' }, { value: 'Disabled', label: 'Disabled' }]} />
+            <span>on instance</span>
+            <PillSelect value={f.VAR || 'virtualHook'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'VAR', v)} options={[{ value: 'virtualHook', label: 'virtualHook' }]} />
+            <RemoveBtn />
+          </div>
+        )
+      case 'vh_change_active_account':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold flex-wrap">
+            <span>Virtual Hook - Change active account to</span>
+            <PillSelect value={f.ACCOUNT || 'Main'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'ACCOUNT', v)} options={[{ value: 'Main', label: 'Main' }, { value: 'Virtual', label: 'Virtual' }]} />
+            <span>on instance</span>
+            <PillSelect value={f.VAR || 'virtualHook'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'VAR', v)} options={[{ value: 'virtualHook', label: 'virtualHook' }]} />
+            <RemoveBtn />
+          </div>
+        )
+      case 'vh_account_wrap':
+        return <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold"><span>Virtual Hook - Account</span><ValueSocket parentId={blk.id} inputKey="ACCOUNT" valueBlock={inp.ACCOUNT} /><RemoveBtn /></div>
+
+      // ── TOOLS > TIME & MISC (Images 29-30) ──
+      case 'time_to_timestamp':
+        return <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold"><span>To Timestamp</span><ValueSocket parentId={blk.id} inputKey="DATE_STR" valueBlock={inp.DATE_STR} /><RemoveBtn /></div>
+      case 'time_to_datetime':
+        return <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold"><span>To Date/Time</span><ValueSocket parentId={blk.id} inputKey="EPOCH" valueBlock={inp.EPOCH} /><RemoveBtn /></div>
+      case 'time_run_after':
+        return (
+          <div {...shellProps} className="rounded-lg border text-[11px] p-1">
+            <div className="px-2 py-1 flex items-center gap-1.5 font-semibold">
+              <span>Run After</span>
+              <ValueSocket parentId={blk.id} inputKey="SECONDS" valueBlock={inp.SECONDS} />
+              <span>Second(s)</span>
+              <div className="ml-auto"><RemoveBtn /></div>
+            </div>
+            <div className="px-2 pb-1">
+              <StackDropzone blocks={st.DO} parentId={blk.id} subKey="DO" onDropBlock={() => dropIntoBlockStack(blk.id, 'DO')} />
+            </div>
+          </div>
+        )
+      case 'misc_balance':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold">
+            <span>Balance:</span>
+            <PillSelect value={f.TYPE || 'string'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'TYPE', v)} options={[{ value: 'string', label: 'string' }, { value: 'number', label: 'number' }]} />
+            <RemoveBtn />
+          </div>
+        )
+      case 'notify_telegram':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border text-[11px] font-semibold flex-wrap">
+            <span>Notify Telegram</span>
+            <span>Access Token:</span><ValueSocket parentId={blk.id} inputKey="TOKEN" valueBlock={inp.TOKEN} />
+            <span>Chat ID:</span><ValueSocket parentId={blk.id} inputKey="CHAT_ID" valueBlock={inp.CHAT_ID} />
+            <span>Message:</span><ValueSocket parentId={blk.id} inputKey="MESSAGE" valueBlock={inp.MESSAGE} />
+            <RemoveBtn />
+          </div>
+        )
+      case 'misc_debug':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold flex-wrap">
+            <span>Debug</span>
+            <PillSelect value={f.LEVEL || 'info'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'LEVEL', v)} options={[{ value: 'info', label: 'info' }, { value: 'warn', label: 'warn' }, { value: 'error', label: 'error' }]} />
+            <span className="opacity-75 text-[10px]">(coming soon)</span>
+            <ValueSocket parentId={blk.id} inputKey="MESSAGE" valueBlock={inp.MESSAGE} />
+            <span>channel:</span><ValueSocket parentId={blk.id} inputKey="CHANNEL" valueBlock={inp.CHANNEL} />
+            <RemoveBtn />
+          </div>
+        )
+      case 'misc_ignore_blocks':
+        return (
+          <div {...shellProps} className="rounded-lg border text-[11px] opacity-85">
+            <div className="px-3 py-1.5 flex items-center justify-between font-bold">
+              <span>Blocks inside are ignored</span>
+              <RemoveBtn />
+            </div>
+            <div className="px-2 pb-1.5">
+              <StackDropzone blocks={st.STACK} parentId={blk.id} subKey="STACK" onDropBlock={() => dropIntoBlockStack(blk.id, 'STACK')} emptyLabel="Disabled / commented blocks" />
+            </div>
+          </div>
+        )
 
       default:
         return <div {...shellProps} className="inline-flex items-center px-2.5 py-1 rounded border text-[11px] font-bold"><span>{blk.type}</span><RemoveBtn /></div>
@@ -1383,12 +1840,18 @@ export default function InteractiveBlockWorkspace({
   const q = searchBlock.trim().toLowerCase()
   const flyoutItems = activeCat ? getFlyoutBlocks(activeCat, customFunctions) : []
 
+  const nodeMatchesSearch = (node) => {
+    if (!q) return true
+    if (node.label?.toLowerCase().includes(q)) return true
+    return Array.isArray(node.children) && node.children.some(nodeMatchesSearch)
+  }
+
   const renderToolboxNode = (node, depth = 0) => {
     if (node.divider) return <div key={node.id} className="my-1.5 border-t border-slate-200/80" />
     const hasChildren = Array.isArray(node.children) && node.children.length > 0
     const isExpanded = Boolean(expandedNodes[node.id]) || Boolean(q)
-    const matchesSearch = !q || node.label.toLowerCase().includes(q) || (hasChildren && node.children.some((c) => c.label.toLowerCase().includes(q)))
-    if (!matchesSearch) return null
+    if (!nodeMatchesSearch(node)) return null
+    const ownFlyout = getFlyoutBlocks(node.id, customFunctions)
 
     return (
       <div key={node.id}>
@@ -1397,6 +1860,9 @@ export default function InteractiveBlockWorkspace({
           onClick={() => {
             if (hasChildren) {
               setExpandedNodes((prev) => ({ ...prev, [node.id]: !prev[node.id] }))
+              if (ownFlyout.length > 0) {
+                setActiveCat((prev) => (prev === node.id ? null : node.id))
+              }
             } else {
               setActiveCat((prev) => (prev === node.id ? null : node.id))
             }

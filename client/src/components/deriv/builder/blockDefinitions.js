@@ -48,6 +48,9 @@ export const BLOCK_COLORS = {
   notify: { bg: '#79828f', border: '#5a616b', pill: '#cbd2da', text: '#ffffff' },
   analysis: { bg: '#0284c7', border: '#0369a1', pill: '#bae6fd', text: '#ffffff' },
   neuronal: { bg: '#6d28d9', border: '#4c1d95', pill: '#ddd6fe', text: '#ffffff' },
+  slate_analysis: { bg: '#6d7b8c', border: '#4d5866', pill: '#cdd6e0', text: '#ffffff' },
+  form_dark: { bg: '#262b33', border: '#171a20', pill: '#aab4c0', text: '#ffffff' },
+  form_field: { bg: '#4e5d70', border: '#384454', pill: '#c0cad6', text: '#ffffff' },
 }
 
 export const TOOLBOX_TREE = [
@@ -84,22 +87,48 @@ export const TOOLBOX_TREE = [
     id: 'analysis',
     label: 'Analysis',
     children: [
-      { id: 'ana_ticks', label: 'Ticks & Digits' },
+      {
+        id: 'ana_ticks',
+        label: 'Ticks',
+        children: [{ id: 'ana_ticks_adv', label: 'Advanced' }],
+      },
+      { id: 'ana_candles', label: 'Candles' },
+      {
+        id: 'ana_patterns',
+        label: 'Candle Patterns',
+        badge: 'BETA',
+        children: [
+          { id: 'cp_detection', label: 'Detection' },
+          { id: 'cp_geometry', label: 'Geometry' },
+          { id: 'cp_trend', label: 'Trend' },
+          { id: 'cp_gap', label: 'Gap & Relationship' },
+          { id: 'cp_stats', label: 'Stats' },
+        ],
+      },
       { id: 'ana_indicators', label: 'Indicators' },
+      { id: 'ana_trend', label: 'Trend' },
     ],
   },
   {
     id: 'neuronal',
     label: 'Neuronal',
-    children: [{ id: 'neu_patterns', label: 'Pattern AI' }],
+    children: [
+      { id: 'neu_mm', label: 'Money Management' },
+      { id: 'neu_queries', label: 'Queries' },
+      {
+        id: 'neu_vh',
+        label: 'Virtual Hook',
+        children: [{ id: 'neu_vh_adv', label: 'Advanced' }],
+      },
+    ],
   },
   { id: 'divider_1', divider: true },
   {
     id: 'tools',
     label: 'Tools',
     children: [
-      { id: 'tools_smartrisk', label: 'Smart Risk' },
-      { id: 'tools_misc', label: 'Notify & Misc' },
+      { id: 'tools_time', label: 'Time' },
+      { id: 'tools_misc', label: 'Misc.' },
     ],
   },
   { id: 'divider_2', divider: true },
@@ -356,7 +385,7 @@ export function createBlock(type, overrides = {}) {
         MESSAGE: createBlock('text', { TEXT: overrides.TEXT ?? 'Waiting Result' }),
       })
 
-    // ── ANALYSIS & NEURONAL & CONTROL ──
+    // ── ANALYSIS & NEURONAL & FORM BUILDER & TOOLS ──
     case 'last_digit':
       return base('value', 'analysis')
     case 'last_tick':
@@ -369,15 +398,164 @@ export function createBlock(type, overrides = {}) {
       return base('value', 'neuronal')
     case 'confidence_score':
       return base('value', 'neuronal')
+
+    // ── FORM BUILDER (Images 16-17) ──
+    case 'form_builder_container':
+      return base('floating', 'form_dark', { FORM_ID: '#U800', BETA: true }, {
+        TITLE: createBlock('text', { TEXT: 'Mi bot' }),
+        DESCRIPTION: createBlock('text', { TEXT: 'Descripción breve del bot' }),
+      }, { FIELDS: [] })
+    case 'form_field':
+      return base('statement', 'form_field', { FIELD_TYPE: 'Number', BETA: true }, {
+        LABEL: createBlock('text', { TEXT: 'Field Name' }),
+        VALUE: createBlock('text', { TEXT: '0' }),
+      })
+    case 'form_separator':
+      return base('statement', 'form_field', { TITLE: 'Sección', BETA: true })
+    case 'form_text':
+      return base('statement', 'form_field', { TEXT: '', BETA: true })
+    case 'form_alert':
+      return base('statement', 'form_field', { ALERT_TYPE: 'Warning', BETA: true }, {
+        TITLE: createBlock('text', { TEXT: 'Alert title' }),
+        MESSAGE: createBlock('text', { TEXT: 'Alert message' }),
+      })
+    case 'form_query':
+      return base('value', 'form_field', { FIELD: 'Field Name', FORM: 'Active form', BETA: true })
     case 'form_input_field':
       return base('statement', 'variable', { VAR: 'customStake', LABEL: 'Stake Override ($)' }, { DEFAULT: createBlock('math_number', { NUM: 1 }) })
+
+    // ── ANALYSIS > TICKS ADVANCED (Image 18) ──
+    case 'ticks_list':
+      return base('value', 'slate_analysis')
+    case 'ticks_string_list':
+      return base('value', 'slate_analysis')
+    case 'last_color_ticks':
+      return base('value', 'slate_analysis')
+    case 'last_digit_list':
+      return base('value', 'slate_analysis')
+    case 'last_color_digits':
+      return base('value', 'slate_analysis')
+    case 'check_digit_color_pattern':
+      return base('value', 'slate_analysis', {}, { INPUT_LIST: null, DIGIT_COLOR_LIST: null })
+
+    // ── ANALYSIS > CANDLES (Image 19) ──
+    case 'candles_list':
+      return base('value', 'slate_analysis', { INTERVAL: 'Default' })
+    case 'candles_make_list':
+      return base('value', 'slate_analysis', { FIELD: 'Open', INTERVAL: 'Default' })
+    case 'candles_get_from_end':
+      return base('value', 'slate_analysis', { INTERVAL: 'Default' }, { INDEX: null })
+    case 'candles_read_field':
+      return base('value', 'slate_analysis', { FIELD: 'Open', INTERVAL: 'Default' }, { INDEX: null })
+    case 'candle_colors':
+      return base('value', 'slate_analysis', { INTERVAL: 'Default' })
+    case 'is_candle_black':
+      return base('value', 'slate_analysis', {}, { CANDLE: null })
+
+    // ── ANALYSIS > CANDLE PATTERNS BETA (Images 20-24) ──
+    case 'candle_pattern_signal':
+    case 'candle_detected_pattern':
+    case 'candle_all_patterns':
+    case 'candle_body_size':
+    case 'candle_range':
+    case 'candle_upper_shadow':
+    case 'candle_lower_shadow':
+    case 'candle_body_pct':
+    case 'candle_midpoint':
+    case 'candle_body_top':
+    case 'candle_body_bottom':
+    case 'candle_trend_direction':
+    case 'candle_consec_bullish':
+    case 'candle_consec_bearish':
+    case 'candle_avg_body_size':
+    case 'candle_avg_range':
+    case 'candle_highest_high':
+    case 'candle_lowest_low':
+      return base('value', 'slate_analysis', { BETA: true }, { TARGET: null })
+    case 'candle_is_pattern':
+      return base('value', 'slate_analysis', { PATTERN: 'Bullish Marubozu', BETA: true }, { TARGET: null })
+    case 'candle_is_doji':
+      return base('value', 'slate_analysis', { BETA: true }, { CANDLE: null, THRESHOLD: null })
+    case 'candle_has_gap_up':
+    case 'candle_has_gap_down':
+      return base('value', 'slate_analysis', { BETA: true }, { PREV: null, CURR: null })
+    case 'candle_engulfs':
+    case 'candle_contains':
+      return base('value', 'slate_analysis', { BETA: true }, { OUTER: null, INNER: null })
+
+    // ── ANALYSIS > INDICATORS & TREND ──
+    case 'indicator_sma':
+    case 'indicator_ema':
+    case 'indicator_rsi':
+      return base('value', 'analysis', { PERIOD: 14 }, { INPUT: null, PERIOD_VAL: createBlock('math_number', { NUM: 14 }) })
+    case 'indicator_bb':
+      return base('value', 'analysis', { BAND: 'Middle' }, { INPUT: null, PERIOD_VAL: createBlock('math_number', { NUM: 20 }) })
+    case 'trend_strength':
+      return base('value', 'analysis')
+
+    // ── NEURONAL > MONEY MANAGEMENT MASANIELLO (Image 25) ──
+    case 'smart_risk_masaniello':
+      return base('value', 'smart_risk_dark', {}, {
+        INITIAL_CAPITAL: createBlock('math_number', { NUM: 100 }),
+        NUM_TRADES: createBlock('math_number', { NUM: 10 }),
+        EXPECTED_WINS: createBlock('math_number', { NUM: 5 }),
+        RISK_RATIO: createBlock('math_number', { NUM: 0.95 }),
+      })
+
+    // ── NEURONAL > VIRTUAL HOOK & ADVANCED (Images 27-28) ──
+    case 'vh_reset':
+      return base('statement', 'slate_analysis', { VAR: 'virtualHook' })
+    case 'vh_start_when_val':
+      return base('value', 'slate_analysis', { START_WHEN: 'Loss' })
+    case 'vh_query':
+      return base('value', 'slate_analysis', { QUERY: 'Start When', VAR: 'virtualHook' })
+    case 'vh_change_by':
+      return base('statement', 'slate_analysis', { FIELD: 'Start When', VAR: 'virtualHook' }, { VALUE: null })
+    case 'vh_change_state':
+      return base('statement', 'slate_analysis', { STATE: 'Enabled', VAR: 'virtualHook' })
+    case 'vh_active_account':
+    case 'vh_account_changed':
+    case 'vh_last_purchase_main':
+      return base('value', 'slate_analysis')
+    case 'vh_change_active_account':
+      return base('statement', 'slate_analysis', { ACCOUNT: 'Main', VAR: 'virtualHook' })
+    case 'vh_account_wrap':
+      return base('statement', 'slate_analysis', {}, { ACCOUNT: null })
+
+    // ── TOOLS > TIME & MISC (Images 29-30) ──
+    case 'time_epoch':
+      return base('value', 'slate_analysis')
+    case 'time_to_timestamp':
+      return base('value', 'slate_analysis', {}, { DATE_STR: createBlock('text', { TEXT: 'yyyy-mm-dd hh:mm:ss' }) })
+    case 'time_to_datetime':
+      return base('value', 'slate_analysis', {}, { EPOCH: createBlock('time_epoch') })
+    case 'time_run_after':
+      return base('statement', 'slate_analysis', {}, { SECONDS: createBlock('math_number', { NUM: 1 }) }, { DO: [] })
+    case 'misc_balance':
+      return base('value', 'slate_analysis', { TYPE: 'string' })
+    case 'misc_total_profit':
+    case 'misc_num_runs':
+      return base('value', 'slate_analysis')
+    case 'notify_telegram':
+      return base('statement', 'slate_analysis', {}, {
+        TOKEN: createBlock('text', { TEXT: '' }),
+        CHAT_ID: createBlock('text', { TEXT: '' }),
+        MESSAGE: createBlock('text', { TEXT: '' }),
+      })
+    case 'misc_debug':
+      return base('statement', 'slate_analysis', { LEVEL: 'info' }, {
+        MESSAGE: createBlock('text', { TEXT: 'debug message' }),
+        CHANNEL: null,
+      })
+    case 'misc_ignore_blocks':
+      return base('statement', 'trade_options', {}, {}, { STACK: [] })
 
     default:
       return base('statement', 'notify')
   }
 }
 
-// Catalog entries shown in each Toolbox Flyout (matches Screenshots 1 to 15 in exact order)
+// Catalog entries shown in each Toolbox Flyout (matches all 30 screenshots in exact order)
 export function getFlyoutBlocks(categoryId, customFunctions = []) {
   switch (categoryId) {
     case 'logic':
@@ -502,39 +680,135 @@ export function getFlyoutBlocks(categoryId, customFunctions = []) {
       ]
     case 'form_builder':
       return [
-        { type: 'form_input_field', label: 'Form Numeric Input' },
         { type: 'form_skill', label: 'Form Skill' },
+        { type: 'form_builder_container', label: 'Form Builder BETA' },
+        { type: 'form_field', label: 'Form Field Number BETA' },
+        { type: 'form_separator', label: 'Form - Separator BETA' },
+        { type: 'form_text', label: 'Form - Text BETA' },
+        { type: 'form_alert', label: 'Form - Alert BETA' },
+        { type: 'form_query', label: 'Form - Query BETA' },
       ]
     case 'ana_ticks':
-    case 'analysis':
       return [
-        { type: 'last_digit', label: 'Last Digit' },
         { type: 'last_tick', label: 'Last Tick' },
+        { type: 'last_digit', label: 'Last Digit' },
         { type: 'tick_history_list', label: 'Ticks List [N]' },
+        { type: 'check_direction', label: 'Check Direction' },
+      ]
+    case 'ana_ticks_adv':
+      return [
+        { type: 'ticks_list', label: 'Ticks List' },
+        { type: 'ticks_string_list', label: 'Ticks String List' },
+        { type: 'last_color_ticks', label: 'Last Color Ticks' },
+        { type: 'last_digit_list', label: 'Last Digit List' },
+        { type: 'last_color_digits', label: 'Last Color Digits' },
+        { type: 'check_digit_color_pattern', label: 'Check Digit Color Pattern' },
+      ]
+    case 'ana_candles':
+      return [
+        { type: 'candles_list', label: 'Candles List' },
+        { type: 'candles_make_list', label: 'Make a List of Open values' },
+        { type: 'candles_get_from_end', label: 'in candle list get # from end' },
+        { type: 'candles_read_field', label: 'In candles list read Open # from end' },
+        { type: 'candle_colors', label: 'Candle Colors' },
+        { type: 'is_candle_black', label: 'is candle black?' },
+      ]
+    case 'cp_detection':
+      return [
+        { type: 'candle_pattern_signal', label: 'Candle - Pattern Signal in' },
+        { type: 'candle_detected_pattern', label: 'Candle - Detected Pattern in' },
+        { type: 'candle_all_patterns', label: 'Candle - All Patterns in' },
+        { type: 'candle_is_pattern', label: 'Candle - Is Pattern in' },
+      ]
+    case 'cp_geometry':
+      return [
+        { type: 'candle_body_size', label: 'Candle - Body Size of' },
+        { type: 'candle_range', label: 'Candle - Range (High - Low) of' },
+        { type: 'candle_upper_shadow', label: 'Candle - Upper Shadow of' },
+        { type: 'candle_lower_shadow', label: 'Candle - Lower Shadow of' },
+        { type: 'candle_body_pct', label: 'Candle - Body % of Range of' },
+        { type: 'candle_midpoint', label: 'Candle - Midpoint of' },
+        { type: 'candle_body_top', label: 'Candle - Body Top of' },
+        { type: 'candle_body_bottom', label: 'Candle - Body Bottom of' },
+        { type: 'candle_is_doji', label: 'Candle - Is Doji' },
+      ]
+    case 'cp_trend':
+      return [
+        { type: 'candle_trend_direction', label: 'Candle - Trend Direction in' },
+        { type: 'candle_consec_bullish', label: 'Candle - Consecutive Bullish Count in' },
+        { type: 'candle_consec_bearish', label: 'Candle - Consecutive Bearish Count in' },
+      ]
+    case 'cp_gap':
+      return [
+        { type: 'candle_has_gap_up', label: 'Candle - Has Gap Up' },
+        { type: 'candle_has_gap_down', label: 'Candle - Has Gap Down' },
+        { type: 'candle_engulfs', label: 'Candle - Engulfs' },
+        { type: 'candle_contains', label: 'Candle - Contains' },
+      ]
+    case 'cp_stats':
+      return [
+        { type: 'candle_avg_body_size', label: 'Candle - Avg Body Size in' },
+        { type: 'candle_avg_range', label: 'Candle - Avg Range in' },
+        { type: 'candle_highest_high', label: 'Candle - Highest High in' },
+        { type: 'candle_lowest_low', label: 'Candle - Lowest Low in' },
       ]
     case 'ana_indicators':
       return [
-        { type: 'check_direction', label: 'Check Direction' },
-        { type: 'tick_history_list', label: 'Ticks List [N]' },
+        { type: 'indicator_sma', label: 'Simple Moving Average (SMA)' },
+        { type: 'indicator_ema', label: 'Exponential Moving Average (EMA)' },
+        { type: 'indicator_rsi', label: 'Relative Strength Index (RSI)' },
+        { type: 'indicator_bb', label: 'Bollinger Bands' },
       ]
-    case 'neu_patterns':
-    case 'neuronal':
+    case 'ana_trend':
       return [
+        { type: 'check_direction', label: 'Check Direction' },
+        { type: 'trend_strength', label: 'Trend Strength' },
         { type: 'last_4_pattern', label: 'Last 4 Digits Pattern' },
         { type: 'confidence_score', label: 'Confidence Score (%)' },
       ]
-    case 'tools':
-    case 'tools_smartrisk':
+    case 'neu_mm':
       return [
         { type: 'smart_risk_settings', label: 'Smart Risk - Settings' },
         { type: 'smart_risk_params', label: 'Smart Risk Parameters - Martingale' },
+        { type: 'smart_risk_masaniello', label: 'Smart Risk Parameters - Masaniello' },
+      ]
+    case 'neu_queries':
+      return [
         { type: 'smart_risk_query', label: 'Smart Risk - Query' },
         { type: 'smart_risk_result', label: 'Smart Risk - Result' },
       ]
+    case 'neu_vh':
+      return [
+        { type: 'vh_reset', label: 'Virtual Hook - Reset' },
+        { type: 'vh_start_when_val', label: 'Start When [Loss]' },
+        { type: 'vh_query', label: 'Virtual Hook - Query' },
+        { type: 'vh_change_by', label: 'Virtual Hook - Change by' },
+        { type: 'vh_change_state', label: 'Virtual Hook - Change state to' },
+        { type: 'vh_active_account', label: 'Active Account' },
+        { type: 'vh_account_changed', label: 'Active Account has Changed' },
+        { type: 'vh_last_purchase_main', label: 'Last purchase was executed with Main Account' },
+      ]
+    case 'neu_vh_adv':
+      return [
+        { type: 'vh_change_active_account', label: 'Virtual Hook - Change active account to' },
+        { type: 'vh_account_wrap', label: 'Virtual Hook - Account' },
+      ]
+    case 'tools_time':
+      return [
+        { type: 'time_epoch', label: 'Seconds Since Epoch' },
+        { type: 'time_to_timestamp', label: 'To Timestamp' },
+        { type: 'time_to_datetime', label: 'To Date/Time' },
+        { type: 'time_run_after', label: 'Run After 1 Second(s)' },
+      ]
     case 'tools_misc':
       return [
+        { type: 'misc_balance', label: 'Balance: string' },
+        { type: 'misc_total_profit', label: 'Total Profit' },
+        { type: 'misc_num_runs', label: 'No. Of Runs' },
         { type: 'notify', label: 'Notify' },
-        { type: 'text_print', label: 'print' },
+        { type: 'notify_telegram', label: 'Notify Telegram' },
+        { type: 'misc_debug', label: 'Debug (coming soon)' },
+        { type: 'misc_ignore_blocks', label: 'Blocks inside are ignored' },
       ]
     case 'control':
       return [
@@ -544,9 +818,10 @@ export function getFlyoutBlocks(categoryId, customFunctions = []) {
       ]
     case 'labs':
       return [
+        { type: 'form_builder_container', label: 'Form Builder BETA' },
+        { type: 'candle_pattern_signal', label: 'Candle - Pattern Signal BETA' },
         { type: 'confidence_score', label: 'Confidence Score (%)' },
-        { type: 'multi_contract_skill', label: 'Multi-Contract Skill' },
-        { type: 'virtual_hook', label: 'Virtual Hook' },
+        { type: 'multi_contract_skill', label: 'Multi-Contract Skill BETA' },
       ]
     default:
       return []
