@@ -697,8 +697,8 @@ function normalizeBotForClient(bot, viewerUser = null) {
   const isOwner = Boolean(viewerId && ownerId && viewerId === ownerId);
 
   b.visibility = b.visibility === 'private' ? 'private' : 'template';
-  b.isOwner = isOwner;
-  b.isReadOnly = Boolean(ownerId ? (!isOwner && !isAdmin) : !isAdmin);
+  b.isOwner = isOwner && !b.isSystem;
+  b.isReadOnly = Boolean(b.isSystem || (ownerId ? (!isOwner && !isAdmin) : !isAdmin));
 
   if (/intuition.*even/i.test(name)) {
     b.contractType = 'DIGITEVEN';
@@ -832,10 +832,10 @@ router.put('/builder/bots/:id', authenticate, async (req, res) => {
     }
 
     const isAdmin = isDerivAdminUser(req.user);
-    const isOwner = Boolean(existing.createdBy && String(existing.createdBy) === String(req.user._id));
+    const isOwner = Boolean(!existing.isSystem && existing.createdBy && String(existing.createdBy) === String(req.user._id));
     if (!isAdmin && !isOwner) {
       return res.status(403).json({
-        error: 'Modification refusée : ce template appartient à un autre utilisateur (vous pouvez uniquement le voir et le faire tourner).',
+        error: 'Modification refusée : les robots de la plateforme et templates partagés sont en lecture seule (vous pouvez uniquement les voir et les faire tourner).',
       });
     }
 
@@ -875,7 +875,7 @@ router.delete('/builder/bots/:id', authenticate, async (req, res) => {
       return res.status(404).json({ error: 'Robot introuvable.' });
     }
     const isAdmin = isDerivAdminUser(req.user);
-    const isOwner = Boolean(existing.createdBy && String(existing.createdBy) === String(req.user._id));
+    const isOwner = Boolean(!existing.isSystem && existing.createdBy && String(existing.createdBy) === String(req.user._id));
     if (!isAdmin && !isOwner) {
       return res.status(403).json({
         error: 'Suppression refusée : seul le créateur ou un administrateur peut supprimer ce robot.',

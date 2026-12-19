@@ -10,6 +10,8 @@ import { adminDerivAPI, derivAPI } from '../../lib/api'
 import useStore from '../../store/useStore'
 import { BotCreateWizard, BotSettingsModal } from './BotCreateWizard'
 import InteractiveBlockWorkspace from './builder/InteractiveBlockWorkspace'
+import MonitorPanel from './builder/MonitorPanel'
+import StatsPanel from './builder/StatsPanel'
 import {
   createDefaultWorkspaceAst,
   extractPrimarySettingsFromAst,
@@ -63,7 +65,8 @@ export default function BotBuilder({ initialBot, onBotPublished }) {
   const [syncStatus, setSyncStatus] = useState('saved')
   const [hasNewBadge, setHasNewBadge] = useState(true)
 
-  const canEdit = !botIsReadOnly && (!botOwnerId || isAdmin || (user?._id && String(botOwnerId) === String(user._id)))
+  const isPlatformBot = Boolean(initialBot?.isSystem || (currentBotId && !botOwnerId))
+  const canEdit = isAdmin || (!botIsReadOnly && !isPlatformBot && (!currentBotId || (user?._id && botOwnerId && String(botOwnerId) === String(user._id))))
 
   // Interactive Blockly AST
   const [ast, setAst] = useState(() => getInitialAstFromBot(initialBot))
@@ -96,6 +99,15 @@ export default function BotBuilder({ initialBot, onBotPublished }) {
   const runningRef = useRef(false)
   const [simBalance, setSimBalance] = useState(9913.16)
   const [lastNotifyBanner, setLastNotifyBanner] = useState(null)
+  const [liveTicks, setLiveTicks] = useState([])
+  const [statsHistory, setStatsHistory] = useState(() => {
+    try {
+      const raw = localStorage.getItem('royalbot_builder_stats_history')
+      return raw ? JSON.parse(raw) : []
+    } catch (_) {
+      return []
+    }
+  })
   const [transactions, setTransactions] = useState([])
   const [journal, setJournal] = useState([
     { time: new Date().toTimeString().slice(0, 8), msg: 'Bot Builder Studio prêt (blocs interactifs & interpréteur AST actifs).', type: 'info' },
@@ -161,7 +173,10 @@ export default function BotBuilder({ initialBot, onBotPublished }) {
   const hydrateFromBot = useCallback((bot, asNewDraft = false) => {
     if (!bot) return
     const ownerId = bot.createdBy || null
-    const readOnly = Boolean(bot.isReadOnly && !isAdmin && (!ownerId || !user?._id || String(ownerId) !== String(user._id)))
+    const isPlatform = Boolean(bot.isSystem || (bot._id && !ownerId))
+    const readOnly = asNewDraft
+      ? false
+      : !isAdmin && (Boolean(bot.isReadOnly) || isPlatform || !ownerId || !user?._id || String(ownerId) !== String(user._id))
     const loadedAst = getInitialAstFromBot(bot)
 
     setCurrentBotId(asNewDraft ? null : bot._id || null)
@@ -322,8 +337,10 @@ export default function BotBuilder({ initialBot, onBotPublished }) {
     })
 
     await interpreter.runOnceAtStart()
-    const symbol = ast.tradeDef?.symbol || 'R_10'
+    const symbol = interpreter.labsSetup?.symbol || ast.tradeDef?.symbol || 'R_10'
     let tickStream = [1000.12, 1000.18, 1000.14, 1000.21, 1000.29]
+    const sessionRunId = `sess_${Date.now()}`
+    setLiveTicks(tickStream)
 
     let cycleCount = 0
     while (runningRef.current && cycleCount < 500) {
@@ -342,6 +359,7 @@ export default function BotBuilder({ initialBot, onBotPublished }) {
         const nextTick = +(last + (Math.random() - 0.49) * 0.65).toFixed(3)
         tickStream = [...tickStream.slice(-49), nextTick]
       }
+      setLiveTicks(tickStream)
 
       // 2. Evaluate (1) Define Trade Options
       const opts = await interpreter.evalTradeOptions(tickStream)
@@ -350,7 +368,7 @@ export default function BotBuilder({ initialBot, onBotPublished }) {
       let proposalQuote = { payout: +(opts.stake * 1.95).toFixed(2), askPrice: opts.stake }
       const beforeRes = await interpreter.evalBeforePurchase(tickStream, proposalQuote)
 
-      if (!runningRef.current) break
+      if (!runningRef.current || beforeRes.stopBot) break
 
       if (beforeRes.restartOptions) {
         addJournal('Restart trade options demandé par bloc (2).', 'info')
@@ -487,7 +505,26 @@ export default function BotBuilder({ initialBot, onBotPublished }) {
         setSimBalance((b) => +(b + profit).toFixed(2))
       }
 
-      // Log transaction & stats
+      // Log transaction & stats (and persist daily/hourly record for Stats calendar)
+      const nowObj = new Date()
+      const dateKey = `${nowObj.getFullYear()}-${String(nowObj.getMonth() + 1).padStart(2, '0')}-${String(nowObj.getDate()).padStart(2, '0')}`
+      setLiveTicks([...tickStream])
+      setStatsHistory((prev) => {
+        const next = [
+          ...prev.slice(-999),
+          {
+            dateKey,
+            hour: nowObj.getHours(),
+            sessionId: sessionRunId,
+            botId: currentBotId || botName,
+            botName,
+            profit: Number(contractResult.profit || 0),
+          },
+        ]
+        try { localStorage.setItem('royalbot_builder_stats_history', JSON.stringify(next)) } catch (_) {}
+        return next
+      })
+
       setTransactions((prev) => [
         {
           id: contractResult.id,
@@ -593,8 +630,8 @@ export default function BotBuilder({ initialBot, onBotPublished }) {
 
   if (screen === 'lobby') {
     const builderBots = savedBots.filter((b) => !b.isSystem || b.strategyType === 'bot_builder_custom' || b.createdBy)
-    const myBots = builderBots.filter((b) => b.isOwner || (user?._id && b.createdBy && String(b.createdBy) === String(user._id)))
-    const templateBots = builderBots.filter((b) => b.visibility === 'template' && !myBots.some((m) => String(m._id) === String(b._id)))
+    const myBots = builderBots.filter((b) => !b.isSystem && (b.isOwner || (user?._id && b.createdBy && String(b.createdBy) === String(user._id))))
+    const templateBots = builderBots.filter((b) => (b.isSystem || b.visibility === 'template') && !myBots.some((m) => String(m._id) === String(b._id)))
 
     return (
       <div className="rounded-2xl bg-[#f4f6f8] text-slate-900 border border-slate-200 shadow-xl overflow-hidden min-h-[640px] flex flex-col">
@@ -949,108 +986,25 @@ export default function BotBuilder({ initialBot, onBotPublished }) {
       )}
 
       {workspaceTab === 'monitor' && (
-        <div className="flex-1 bg-[#f6f7f9] p-6 space-y-5 overflow-auto">
-          {lastNotifyBanner && (
-            <div className={`px-4 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-between ${
-              lastNotifyBanner.color === 'green' ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                : lastNotifyBanner.color === 'red' ? 'bg-rose-50 border-rose-300 text-rose-800'
-                : 'bg-amber-50 border-amber-300 text-amber-900'
-            }`}>
-              <span>Notify: &ldquo;{lastNotifyBanner.text}&rdquo;</span>
-              <span className="font-mono text-[11px]">{simStats.statusText}</span>
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-            {[
-              { label: 'Market', val: ast.tradeDef?.symbol || 'R_10' },
-              { label: 'Current Stake', val: `$${Number(simStats.currentStake || 1).toFixed(2)}` },
-              { label: 'Martingale Level', val: simStats.martingaleLevel },
-              { label: 'Wins / Losses', val: `${simStats.wins} / ${simStats.losses}` },
-              { label: 'Net P/L', val: `${simStats.profit >= 0 ? '+' : ''}$${Number(simStats.profit).toFixed(2)}` },
-            ].map((item) => (
-              <div key={item.label} className="bg-white rounded-xl border border-slate-200 p-3 shadow-xs">
-                <div className="text-[10px] font-bold text-slate-400 uppercase">{item.label}</div>
-                <div className="text-sm font-extrabold font-mono text-slate-900 mt-1">{item.val}</div>
-              </div>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-              <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-                <span className="font-bold text-xs text-slate-800">Live Transactions ({transactions.length})</span>
-              </div>
-              <div className="overflow-x-auto max-h-[380px]">
-                <table className="w-full text-xs text-left font-mono">
-                  <thead className="bg-slate-50 text-slate-500 border-b border-slate-200 text-[10px] uppercase">
-                    <tr>
-                      <th className="py-2 px-3">Time</th>
-                      <th className="py-2 px-3">Contract</th>
-                      <th className="py-2 px-3">Market</th>
-                      <th className="py-2 px-3">Stake</th>
-                      <th className="py-2 px-3 text-right">Profit/Loss</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {transactions.map((t) => (
-                      <tr key={t.id} className="hover:bg-slate-50">
-                        <td className="py-2 px-3 text-slate-500">{t.time}</td>
-                        <td className="py-2 px-3 font-bold text-slate-800">{t.type}</td>
-                        <td className="py-2 px-3 text-slate-600">{t.market}</td>
-                        <td className="py-2 px-3">${Number(t.stake).toFixed(2)}</td>
-                        <td className={`py-2 px-3 text-right font-bold ${t.profit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                          {t.profit >= 0 ? `+$${Number(t.profit).toFixed(2)}` : `-$${Math.abs(Number(t.profit)).toFixed(2)}`}
-                        </td>
-                      </tr>
-                    ))}
-                    {transactions.length === 0 && (
-                      <tr><td colSpan="5" className="py-10 text-center text-slate-400 font-sans">Cliquez sur <strong>Start</strong> pour exécuter votre arbre de blocs.</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden flex flex-col">
-              <div className="px-4 py-3 border-b border-slate-100 font-bold text-xs text-slate-800">Execution Journal</div>
-              <div className="p-3 space-y-2 max-h-[380px] overflow-y-auto font-mono text-[11px]">
-                {journal.map((j, i) => (
-                  <div key={i} className={`p-2 rounded-lg border ${j.type === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : j.type === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-slate-50 border-slate-200 text-slate-700'}`}>
-                    <span className="text-[10px] opacity-60 mr-1.5">[{j.time}]</span><span>{j.msg}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
+        <MonitorPanel
+          symbol={ast.tradeDef?.symbol || 'R_10'}
+          isRunning={isRunning}
+          ticks={liveTicks}
+          transactions={transactions}
+          journal={journal}
+          simStats={simStats}
+          lastNotifyBanner={lastNotifyBanner}
+          onClearTransactions={() => setTransactions([])}
+        />
       )}
 
       {workspaceTab === 'stats' && (
-        <div className="flex-1 bg-[#f6f7f9] p-6 space-y-6 overflow-auto">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-4xl">
-            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-              <div className="text-xs text-slate-500 font-semibold">No. of runs</div>
-              <div className="text-2xl font-extrabold font-mono text-slate-900 mt-1">{simStats.runs}</div>
-            </div>
-            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-              <div className="text-xs text-slate-500 font-semibold">Wins / Losses</div>
-              <div className="text-2xl font-extrabold font-mono mt-1">
-                <span className="text-emerald-600">{simStats.wins}</span><span className="text-slate-300 mx-1">/</span><span className="text-rose-600">{simStats.losses}</span>
-              </div>
-            </div>
-            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-              <div className="text-xs text-slate-500 font-semibold">Total Stake / Payout</div>
-              <div className="text-lg font-extrabold font-mono text-slate-900 mt-1">${Number(simStats.totalStake).toFixed(2)} / ${Number(simStats.totalPayout).toFixed(2)}</div>
-            </div>
-            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-              <div className="text-xs text-slate-500 font-semibold">Total Profit / Loss</div>
-              <div className={`text-2xl font-extrabold font-mono mt-1 ${simStats.profit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                {simStats.profit >= 0 ? '+' : ''}${Number(simStats.profit).toFixed(2)}
-              </div>
-            </div>
-          </div>
-        </div>
+        <StatsPanel
+          botId={currentBotId}
+          botName={botName}
+          accountLabel={selectedAcc ? (selectedAcc.isDemo ? `Demo (${selectedAcc.loginId})` : `Real (${selectedAcc.loginId})`) : 'Demo account'}
+          historyRecords={statsHistory}
+        />
       )}
 
       {/* ── 4. STATUS BAR ── */}

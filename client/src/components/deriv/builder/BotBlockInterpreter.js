@@ -187,11 +187,13 @@ export class BotBlockInterpreter {
       quote,
       purchasedContract: null,
       restartOptions: false,
+      stopBot: false,
     }
     await this.execStack(this.ast?.beforePurchase || [], ctx)
     return {
-      contractType: ctx.purchasedContract,
+      contractType: ctx.stopBot ? null : ctx.purchasedContract,
       restartOptions: ctx.restartOptions,
+      stopBot: ctx.stopBot,
     }
   }
 
@@ -219,10 +221,12 @@ export class BotBlockInterpreter {
     const ctx = {
       depth: 0,
       tradeAgain: false,
+      stopBot: false,
     }
     await this.execStack(this.ast?.afterPurchase || [], ctx)
     return {
-      tradeAgain: ctx.tradeAgain,
+      tradeAgain: ctx.stopBot ? false : ctx.tradeAgain,
+      stopBot: ctx.stopBot,
     }
   }
 
@@ -632,6 +636,44 @@ export class BotBlockInterpreter {
       }
       case 'misc_ignore_blocks':
         return null
+
+      // ── CONTROL > STOP BOT & LABS BETA STATEMENTS ──
+      case 'control_stop_bot': {
+        const reason = String((await this.evalValue(inp.REASON, ctx)) ?? 'Bot Stopped')
+        const status = f.STATUS || 'Success'
+        ctx.stopBot = true
+        ctx.tradeAgain = false
+        this.onLog(`Stop bot [${status}]: ${reason}`, status === 'Error' || status === 'Stop Loss' ? 'error' : 'success')
+        this.onNotify({ color: status === 'Error' || status === 'Stop Loss' ? 'red' : 'green', sound: 'Silent', text: reason })
+        return { [CONTROL_SIGNAL]: true, type: 'STOP_BOT' }
+      }
+      case 'labs_trade_setup': {
+        const dur = Math.max(1, Number(await this.evalValue(inp.DURATION, ctx)) || 5)
+        this.labsSetup = {
+          symbol: f.SYMBOL && f.SYMBOL !== 'Use default' ? f.SYMBOL : (this.ast?.tradeDef?.symbol || 'R_10'),
+          contract: f.CONTRACT && f.CONTRACT !== 'Use default' ? f.CONTRACT : 'CALL',
+          duration: dur,
+          durationUnit: f.DURATION_UNIT === 'minutes' ? 'm' : 't',
+        }
+        this.tradeOptions.duration = dur
+        this.tradeOptions.durationUnit = this.labsSetup.durationUnit
+        return null
+      }
+      case 'labs_purchase': {
+        const st = Math.max(0.35, Number(await this.evalValue(inp.STAKE, ctx)) || this.tradeOptions.stake || 1)
+        this.tradeOptions.stake = +st.toFixed(2)
+        ctx.purchasedContract = f.CONTRACT || this.labsSetup?.contract || 'CALL'
+        return null
+      }
+      case 'labs_back_to_engine': {
+        ctx.tradeAgain = true
+        for (const fb of this.ast?.floatingBlocks || []) {
+          if (fb?.type === 'labs_engine' && Array.isArray(fb.stacks?.DO)) {
+            await this.execStack(fb.stacks.DO, { ...ctx, depth: ctx.depth + 1 })
+          }
+        }
+        return null
+      }
 
       default:
         return null
@@ -1213,25 +1255,29 @@ export class BotBlockInterpreter {
         return +(cs.reduce((s, c) => s + Math.abs(c.close - c.open), 0) / cs.length).toFixed(5)
       }
 
-      // ── ANALYSIS > INDICATORS & TREND ──
+      // ── ANALYSIS > INDICATORS (Momentum, Volatility, Moving Averages, Other) & TREND ──
+      case 'ind_sma':
+      case 'ind_ema':
+      case 'ind_rsi':
+      case 'ind_bollinger':
       case 'indicator_sma':
       case 'indicator_ema':
       case 'indicator_rsi':
       case 'indicator_bb': {
         const raw = (await this.evalValue(inp.INPUT, ctx)) || this.ticks
         const nums = Array.isArray(raw) ? raw.map(Number).filter((x) => !Number.isNaN(x)) : this.ticks
-        const period = Math.max(2, Number(await this.evalValue(inp.PERIOD_VAL, ctx)) || 14)
+        const period = Math.max(2, Number(await this.evalValue(inp.PERIOD_VAL, ctx)) || Number(f.PERIOD) || 14)
         const slice = nums.slice(-period)
         if (!slice.length) return 0
         const sma = slice.reduce((s, v) => s + v, 0) / slice.length
-        if (blk.type === 'indicator_sma') return +sma.toFixed(4)
-        if (blk.type === 'indicator_ema') {
+        if (blk.type === 'ind_sma' || blk.type === 'indicator_sma') return +sma.toFixed(4)
+        if (blk.type === 'ind_ema' || blk.type === 'indicator_ema') {
           const k = 2 / (period + 1)
           let ema = slice[0]
           for (let j = 1; j < slice.length; j++) ema = slice[j] * k + ema * (1 - k)
           return +ema.toFixed(4)
         }
-        if (blk.type === 'indicator_rsi') {
+        if (blk.type === 'ind_rsi' || blk.type === 'indicator_rsi') {
           let gains = 0, losses = 0
           for (let j = 1; j < slice.length; j++) {
             const diff = slice[j] - slice[j - 1]
@@ -1239,13 +1285,93 @@ export class BotBlockInterpreter {
             else losses += Math.abs(diff)
           }
           if (losses === 0) return 100
-          const rs = gains / losses
-          return +(100 - 100 / (1 + rs)).toFixed(2)
+          return +(100 - 100 / (1 + gains / losses)).toFixed(2)
         }
         const std = Math.sqrt(slice.reduce((s, v) => s + Math.pow(v - sma, 2), 0) / slice.length)
         if (f.BAND === 'Upper') return +(sma + 2 * std).toFixed(4)
         if (f.BAND === 'Lower') return +(sma - 2 * std).toFixed(4)
         return +sma.toFixed(4)
+      }
+      case 'ind_macd': {
+        const nums = this.ticks.length ? this.ticks : [1000]
+        const ema = (arr, p) => {
+          const k = 2 / (p + 1)
+          let e = arr[0]
+          for (let j = 1; j < arr.length; j++) e = arr[j] * k + e * (1 - k)
+          return e
+        }
+        return +(ema(nums.slice(-12), 12) - ema(nums.slice(-26), 26)).toFixed(4)
+      }
+      case 'ind_williams_r': {
+        const slice = this.ticks.slice(-14)
+        if (!slice.length) return -50
+        const hi = Math.max(...slice), lo = Math.min(...slice), cl = slice[slice.length - 1]
+        if (hi === lo) return -50
+        return +(((hi - cl) / (hi - lo)) * -100).toFixed(2)
+      }
+      case 'ind_aroon': {
+        const slice = this.ticks.slice(-14)
+        if (!slice.length) return 50
+        const hiIdx = slice.indexOf(Math.max(...slice))
+        const loIdx = slice.indexOf(Math.min(...slice))
+        const idx = f.MODE === 'Down' ? loIdx : hiIdx
+        return +(((idx + 1) / slice.length) * 100).toFixed(2)
+      }
+      case 'ind_atr': {
+        const cs = this._getCandles('Default').slice(-14)
+        if (!cs.length) return 0
+        return +(cs.reduce((s, c) => s + (c.high - c.low), 0) / cs.length).toFixed(5)
+      }
+      case 'ind_donchian': {
+        const slice = this.ticks.slice(-20)
+        if (!slice.length) return 0
+        const hi = Math.max(...slice), lo = Math.min(...slice)
+        if (f.BAND === 'Lower') return lo
+        if (f.BAND === 'Middle') return +((hi + lo) / 2).toFixed(4)
+        return hi
+      }
+      case 'ind_cross_detector': {
+        const a = Number(await this.evalValue(inp.A, ctx)) || 0
+        const b = Number(await this.evalValue(inp.B, ctx)) || 0
+        return f.MODE === 'Below' ? a < b : a > b
+      }
+      case 'ind_digit_stats': {
+        const counts = Array(10).fill(0)
+        const digits = this.ticks.slice(-(Number(f.COUNT) || 50)).map(getLastDigit)
+        digits.forEach((d) => { counts[d] = (counts[d] || 0) + 1 })
+        return counts
+      }
+      case 'ind_digit_stats_query': {
+        const counts = Array(10).fill(0)
+        const digits = this.ticks.slice(-50).map(getLastDigit)
+        digits.forEach((d) => { counts[d] = (counts[d] || 0) + 1 })
+        if (f.MODE === 'Most Frequent') return counts.indexOf(Math.max(...counts))
+        if (f.MODE === 'Frequency %') {
+          const maxC = Math.max(...counts)
+          return digits.length ? +((maxC / digits.length) * 100).toFixed(1) : 10
+        }
+        return counts.indexOf(Math.min(...counts))
+      }
+      case 'ind_pivot_points': {
+        const cs = this._getCandles('Default')
+        const c = cs[cs.length - 1]
+        if (!c) return 0
+        const pp = (c.high + c.low + c.close) / 3
+        if (f.LEVEL === 'R1') return +(2 * pp - c.low).toFixed(4)
+        if (f.LEVEL === 'S1') return +(2 * pp - c.high).toFixed(4)
+        return +pp.toFixed(4)
+      }
+      case 'ind_worm':
+      case 'ind_worm_query': {
+        const last = this.ticks.slice(-5)
+        if (last.length < 2) return 'blue'
+        const up = last[last.length - 1] > last[0]
+        return up ? 'blue' : 'red'
+      }
+      case 'ind_fractal_chaos': {
+        const cs = this._getCandles('Default').slice(-5)
+        if (!cs.length) return 0
+        return f.BAND === 'Low' ? Math.min(...cs.map((c) => c.low)) : Math.max(...cs.map((c) => c.high))
       }
       case 'trend_strength': {
         const last = this.ticks.slice(-10)
@@ -1253,6 +1379,17 @@ export class BotBlockInterpreter {
         let up = 0
         for (let j = 1; j < last.length; j++) if (last[j] > last[j - 1]) up += 1
         return Math.round((up / (last.length - 1)) * 100)
+      }
+
+      // ── LABS BETA QUERIES ──
+      case 'labs_market_symbols':
+        return this.ast?.tradeDef?.symbol || 'R_10'
+      case 'labs_trade_setup_query': {
+        const setup = this.labsSetup || { symbol: this.ast?.tradeDef?.symbol || 'R_10', contract: 'CALL', duration: this.tradeOptions.duration }
+        if (f.QUERY === 'Contract') return setup.contract
+        if (f.QUERY === 'Duration') return setup.duration
+        if (f.QUERY === 'Stake') return this.tradeOptions.stake
+        return setup.symbol
       }
 
       // ── VIRTUAL HOOK QUERIES ──

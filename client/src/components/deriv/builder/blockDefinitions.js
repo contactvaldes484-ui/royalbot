@@ -51,6 +51,8 @@ export const BLOCK_COLORS = {
   slate_analysis: { bg: '#6d7b8c', border: '#4d5866', pill: '#cdd6e0', text: '#ffffff' },
   form_dark: { bg: '#262b33', border: '#171a20', pill: '#aab4c0', text: '#ffffff' },
   form_field: { bg: '#4e5d70', border: '#384454', pill: '#c0cad6', text: '#ffffff' },
+  indicator_green: { bg: '#47a447', border: '#357a38', pill: '#dcfce7', text: '#ffffff' },
+  control_stop: { bg: '#10b981', border: '#047857', pill: '#d1fae5', text: '#ffffff' },
 }
 
 export const TOOLBOX_TREE = [
@@ -105,7 +107,16 @@ export const TOOLBOX_TREE = [
           { id: 'cp_stats', label: 'Stats' },
         ],
       },
-      { id: 'ana_indicators', label: 'Indicators' },
+      {
+        id: 'ana_indicators',
+        label: 'Indicators',
+        children: [
+          { id: 'ind_momentum', label: 'Momentum' },
+          { id: 'ind_volatility', label: 'Volatility' },
+          { id: 'ind_ma', label: 'Moving Averages' },
+          { id: 'ind_other', label: 'Other' },
+        ],
+      },
       { id: 'ana_trend', label: 'Trend' },
     ],
   },
@@ -483,15 +494,68 @@ export function createBlock(type, overrides = {}) {
     case 'candle_contains':
       return base('value', 'slate_analysis', { BETA: true }, { OUTER: null, INNER: null })
 
-    // ── ANALYSIS > INDICATORS & TREND ──
-    case 'indicator_sma':
-    case 'indicator_ema':
+    // ── ANALYSIS > INDICATORS (Momentum, Volatility, Moving Averages, Other) & TREND ──
+    case 'ind_rsi':
     case 'indicator_rsi':
-      return base('value', 'analysis', { PERIOD: 14 }, { INPUT: null, PERIOD_VAL: createBlock('math_number', { NUM: 14 }) })
+      return base('value', 'indicator_green', { PERIOD: 14 }, { INPUT: null, PERIOD_VAL: createBlock('math_number', { NUM: 14 }) })
+    case 'ind_macd':
+      return base('value', 'indicator_green', { LINE: 'MACD' }, { INPUT: null })
+    case 'ind_williams_r':
+      return base('value', 'indicator_green', { PERIOD: 14 }, { INPUT: null })
+    case 'ind_aroon':
+      return base('value', 'indicator_green', { MODE: 'Up', PERIOD: 14 }, { INPUT: null })
+    case 'ind_bollinger':
     case 'indicator_bb':
-      return base('value', 'analysis', { BAND: 'Middle' }, { INPUT: null, PERIOD_VAL: createBlock('math_number', { NUM: 20 }) })
+      return base('value', 'indicator_green', { BAND: 'Middle' }, { INPUT: null, PERIOD_VAL: createBlock('math_number', { NUM: 20 }) })
+    case 'ind_atr':
+      return base('value', 'indicator_green', { PERIOD: 14 }, { INPUT: null })
+    case 'ind_donchian':
+      return base('value', 'indicator_green', { BAND: 'Upper', PERIOD: 20 }, { INPUT: null })
+    case 'ind_sma':
+    case 'indicator_sma':
+      return base('value', 'indicator_green', { PERIOD: 14 }, { INPUT: null, PERIOD_VAL: createBlock('math_number', { NUM: 14 }) })
+    case 'ind_ema':
+    case 'indicator_ema':
+      return base('value', 'indicator_green', { PERIOD: 14 }, { INPUT: null, PERIOD_VAL: createBlock('math_number', { NUM: 14 }) })
+    case 'ind_cross_detector':
+      return base('value', 'indicator_green', { MODE: 'Above' }, { A: null, B: null })
+    case 'ind_digit_stats':
+      return base('value', 'indicator_green', { COUNT: 50 })
+    case 'ind_digit_stats_query':
+      return base('value', 'indicator_green', { MODE: 'Less Frequent' }, { INSTANCE: null, PARAMETERS: null })
+    case 'ind_pivot_points':
+      return base('value', 'indicator_green', { LEVEL: 'PP' })
+    case 'ind_worm':
+      return base('value', 'indicator_green', { PERIOD: 5 })
+    case 'ind_worm_query':
+      return base('value', 'indicator_green', { QUERY: 'Color' })
+    case 'ind_fractal_chaos':
+      return base('value', 'indicator_green', { BAND: 'High' })
     case 'trend_strength':
       return base('value', 'analysis')
+
+    // ── CONTROL & LABS BETA (Images 5 & 6) ──
+    case 'control_stop_bot':
+      return base('statement', 'control_stop', { STATUS: 'Success' }, {
+        REASON: createBlock('text', { TEXT: 'Bot Stopped' }),
+      })
+    case 'labs_trade_setup':
+      return base('statement', 'form_dark', { SYMBOL: 'Use default', CONTRACT: 'Use default', DURATION_UNIT: 'ticks', BETA: true }, {
+        DURATION: createBlock('math_number', { NUM: 5 }),
+      })
+    case 'labs_market_symbols':
+      return base('value', 'form_dark', { CATEGORY: 'Synthetic Indices', SUBCATEGORY: 'Continuous Indices', BETA: true })
+    case 'labs_trade_setup_query':
+      return base('value', 'form_dark', { QUERY: 'Symbol', BETA: true }, { INSTANCE: null })
+    case 'labs_engine':
+      return base('floating', 'form_dark', { BETA: true }, {}, { DO: [] })
+    case 'labs_purchase':
+      return base('statement', 'before_purchase', { CONTRACT: 'CALL', BETA: true }, {
+        STAKE: createBlock('math_number', { NUM: 1 }),
+        TRADE: null,
+      })
+    case 'labs_back_to_engine':
+      return base('statement', 'after_purchase', { BETA: true })
 
     // ── NEURONAL > MONEY MANAGEMENT MASANIELLO (Image 25) ──
     case 'smart_risk_masaniello':
@@ -752,12 +816,33 @@ export function getFlyoutBlocks(categoryId, customFunctions = []) {
         { type: 'candle_highest_high', label: 'Candle - Highest High in' },
         { type: 'candle_lowest_low', label: 'Candle - Lowest Low in' },
       ]
-    case 'ana_indicators':
+    case 'ind_momentum':
       return [
-        { type: 'indicator_sma', label: 'Simple Moving Average (SMA)' },
-        { type: 'indicator_ema', label: 'Exponential Moving Average (EMA)' },
-        { type: 'indicator_rsi', label: 'Relative Strength Index (RSI)' },
-        { type: 'indicator_bb', label: 'Bollinger Bands' },
+        { type: 'ind_rsi', label: 'Relative Strength Index' },
+        { type: 'ind_macd', label: 'MACD' },
+        { type: 'ind_williams_r', label: 'Williams %R' },
+        { type: 'ind_aroon', label: 'Aroon' },
+      ]
+    case 'ind_volatility':
+      return [
+        { type: 'ind_bollinger', label: 'Bollinger Bands' },
+        { type: 'ind_atr', label: 'Average True Range' },
+        { type: 'ind_donchian', label: 'Donchian Channel' },
+      ]
+    case 'ind_ma':
+      return [
+        { type: 'ind_sma', label: 'Simple Moving Average' },
+        { type: 'ind_ema', label: 'Exponential Moving Average' },
+      ]
+    case 'ind_other':
+      return [
+        { type: 'ind_cross_detector', label: 'Cross Detector' },
+        { type: 'ind_digit_stats', label: 'Digit Stats' },
+        { type: 'ind_digit_stats_query', label: 'Digit Stats - Query' },
+        { type: 'ind_pivot_points', label: 'Pivot Points' },
+        { type: 'ind_worm', label: 'Worm' },
+        { type: 'ind_worm_query', label: 'Worm - Query' },
+        { type: 'ind_fractal_chaos', label: 'Fractal Chaos Band' },
       ]
     case 'ana_trend':
       return [
@@ -812,16 +897,19 @@ export function getFlyoutBlocks(categoryId, customFunctions = []) {
       ]
     case 'control':
       return [
+        { type: 'control_stop_bot', label: 'Stop bot [Success] reason' },
         { type: 'trade_again', label: 'Trade Again' },
         { type: 'text_print', label: 'print “Bot Stopped”' },
         { type: 'sell_at_market', label: 'Sell at market' },
       ]
     case 'labs':
       return [
-        { type: 'form_builder_container', label: 'Form Builder BETA' },
-        { type: 'candle_pattern_signal', label: 'Candle - Pattern Signal BETA' },
-        { type: 'confidence_score', label: 'Confidence Score (%)' },
-        { type: 'multi_contract_skill', label: 'Multi-Contract Skill BETA' },
+        { type: 'labs_trade_setup', label: 'Trade Setup BETA' },
+        { type: 'labs_market_symbols', label: 'Market Symbols BETA' },
+        { type: 'labs_trade_setup_query', label: 'Trade Setup - Query BETA' },
+        { type: 'labs_engine', label: 'Engine BETA' },
+        { type: 'labs_purchase', label: 'Purchase BETA' },
+        { type: 'labs_back_to_engine', label: 'Go back to Engine BETA' },
       ]
     default:
       return []

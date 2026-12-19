@@ -1572,24 +1572,191 @@ export default function InteractiveBlockWorkspace({
           </div>
         )
 
-      // ── INDICATORS ──
+      // ── ANALYSIS > INDICATORS (Momentum, Volatility, Moving Averages, Other) ──
+      case 'ind_rsi':
+      case 'ind_macd':
+      case 'ind_williams_r':
+      case 'ind_aroon':
+      case 'ind_bollinger':
+      case 'ind_atr':
+      case 'ind_donchian':
+      case 'ind_sma':
+      case 'ind_ema':
+      case 'ind_cross_detector':
+      case 'ind_digit_stats':
+      case 'ind_pivot_points':
+      case 'ind_worm':
+      case 'ind_worm_query':
+      case 'ind_fractal_chaos':
       case 'indicator_sma':
       case 'indicator_ema':
       case 'indicator_rsi':
       case 'indicator_bb': {
-        const indLabel = { indicator_sma: 'SMA', indicator_ema: 'EMA', indicator_rsi: 'RSI', indicator_bb: 'Bollinger Bands' }[blk.type]
+        const indNames = {
+          ind_rsi: 'Relative Strength Index',
+          indicator_rsi: 'Relative Strength Index',
+          ind_macd: 'MACD',
+          ind_williams_r: 'Williams %R',
+          ind_aroon: 'Aroon',
+          ind_bollinger: 'Bollinger Bands',
+          indicator_bb: 'Bollinger Bands',
+          ind_atr: 'Average True Range',
+          ind_donchian: 'Donchian Channel',
+          ind_sma: 'Simple Moving Average',
+          indicator_sma: 'Simple Moving Average',
+          ind_ema: 'Exponential Moving Average',
+          indicator_ema: 'Exponential Moving Average',
+          ind_cross_detector: 'Cross Detector',
+          ind_digit_stats: 'Digit Stats',
+          ind_pivot_points: 'Pivot Points',
+          ind_worm: 'Worm',
+          ind_worm_query: 'Worm - Query',
+          ind_fractal_chaos: 'Fractal Chaos Band',
+        }
         return (
-          <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold flex-wrap">
-            <span>{indLabel}</span>
-            {blk.type === 'indicator_bb' && (
-              <PillSelect value={f.BAND || 'Middle'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'BAND', v)} options={[{ value: 'Upper', label: 'Upper' }, { value: 'Middle', label: 'Middle' }, { value: 'Lower', label: 'Lower' }]} />
-            )}
-            <span>Input:</span><ValueSocket parentId={blk.id} inputKey="INPUT" valueBlock={inp.INPUT} />
-            <span>Period:</span><ValueSocket parentId={blk.id} inputKey="PERIOD_VAL" valueBlock={inp.PERIOD_VAL} />
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border text-[11px] font-bold shadow-xs">
+            <span>{indNames[blk.type] || blk.type}</span>
             <RemoveBtn />
           </div>
         )
       }
+
+      case 'ind_digit_stats_query':
+        return (
+          <div {...shellProps} className="inline-flex flex-col gap-1 px-3 py-2 rounded border text-[11px] font-bold min-w-[230px]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <span>Digit Stats - Query</span>
+                <PillSelect
+                  value={f.MODE || 'Less Frequent'}
+                  disabled={!canEdit}
+                  style={{ backgroundColor: theme.pill }}
+                  onChange={(v) => updateBlockField(blk.id, 'MODE', v)}
+                  options={[
+                    { value: 'Less Frequent', label: 'Less Frequent' },
+                    { value: 'Most Frequent', label: 'Most Frequent' },
+                    { value: 'Frequency %', label: 'Frequency %' },
+                  ]}
+                />
+              </div>
+              <RemoveBtn />
+            </div>
+            <div className="flex items-center justify-between gap-2 font-normal"><span>Instance</span><ValueSocket parentId={blk.id} inputKey="INSTANCE" valueBlock={inp.INSTANCE} /></div>
+            <div className="flex items-center justify-between gap-2 font-normal"><span>Parameters</span><ValueSocket parentId={blk.id} inputKey="PARAMETERS" valueBlock={inp.PARAMETERS} /></div>
+          </div>
+        )
+
+      // ── CONTROL > STOP BOT ──
+      case 'control_stop_bot':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[11px] font-bold flex-wrap shadow-sm">
+            <span>Stop bot</span>
+            <PillSelect
+              value={f.STATUS || 'Success'}
+              disabled={!canEdit}
+              style={{ backgroundColor: theme.pill }}
+              onChange={(v) => updateBlockField(blk.id, 'STATUS', v)}
+              options={[
+                { value: 'Success', label: 'Success' },
+                { value: 'Error', label: 'Error' },
+                { value: 'Take Profit', label: 'Take Profit' },
+                { value: 'Stop Loss', label: 'Stop Loss' },
+              ]}
+            />
+            <span>reason</span>
+            <ValueSocket parentId={blk.id} inputKey="REASON" valueBlock={inp.REASON} />
+            <RemoveBtn />
+          </div>
+        )
+
+      // ── LABS BETA BLOCKS (Image 6) ──
+      case 'labs_trade_setup':
+        return (
+          <div {...shellProps} className="inline-flex flex-col gap-1.5 px-3 py-2 rounded-lg border text-[11px] min-w-[235px]">
+            <div className="flex items-center gap-2 font-bold">
+              <Settings className="w-3.5 h-3.5 text-slate-400" />
+              <span>Trade Setup</span>
+              <span className="px-1.5 py-0.5 rounded bg-violet-600 text-white text-[9px] font-extrabold uppercase">BETA</span>
+              <div className="ml-auto"><RemoveBtn /></div>
+            </div>
+            <div className="flex items-center gap-2">
+              <span>Symbol</span>
+              <PillSelect value={f.SYMBOL || 'Use default'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'SYMBOL', v)} options={[{ value: 'Use default', label: 'Use default' }, { value: 'R_10', label: 'R_10' }, { value: 'R_100', label: 'R_100' }, { value: '1HZ100V', label: '1HZ100V' }]} />
+            </div>
+            <div className="flex items-center gap-2">
+              <span>Contract</span>
+              <PillSelect value={f.CONTRACT || 'Use default'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'CONTRACT', v)} options={[{ value: 'Use default', label: 'Use default' }, { value: 'CALL', label: 'Rise' }, { value: 'PUT', label: 'Fall' }, { value: 'DIGITEVEN', label: 'Even' }, { value: 'DIGITOVER', label: 'Over' }]} />
+            </div>
+            <div className="flex items-center gap-2">
+              <span>Duration</span>
+              <PillSelect value={f.DURATION_UNIT || 'ticks'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'DURATION_UNIT', v)} options={[{ value: 'ticks', label: 'ticks' }, { value: 'minutes', label: 'minutes' }]} />
+              <ValueSocket parentId={blk.id} inputKey="DURATION" valueBlock={inp.DURATION} />
+            </div>
+          </div>
+        )
+
+      case 'labs_market_symbols':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border text-[11px] font-semibold flex-wrap">
+            <Settings className="w-3 h-3 text-slate-400" />
+            <span>Market Symbols</span>
+            <span className="px-1.5 py-0.5 rounded bg-violet-600 text-white text-[9px] font-extrabold uppercase">BETA</span>
+            <PillSelect value={f.CATEGORY || 'Synthetic Indices'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'CATEGORY', v)} options={[{ value: 'Synthetic Indices', label: 'Synthetic Indices' }, { value: 'Forex', label: 'Forex' }, { value: 'Cryptocurrencies', label: 'Cryptocurrencies' }]} />
+            <span>&gt;</span>
+            <PillSelect value={f.SUBCATEGORY || 'Continuous Indices'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'SUBCATEGORY', v)} options={[{ value: 'Continuous Indices', label: 'Continuous Indices' }, { value: 'Crash/Boom', label: 'Crash/Boom' }, { value: 'Jump Indices', label: 'Jump Indices' }]} />
+            <RemoveBtn />
+          </div>
+        )
+
+      case 'labs_trade_setup_query':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold flex-wrap">
+            <span>Trade Setup - Query</span>
+            <span className="px-1.5 py-0.5 rounded bg-violet-600 text-white text-[9px] font-extrabold uppercase">BETA</span>
+            <PillSelect value={f.QUERY || 'Symbol'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'QUERY', v)} options={[{ value: 'Symbol', label: 'Symbol' }, { value: 'Contract', label: 'Contract' }, { value: 'Duration', label: 'Duration' }, { value: 'Stake', label: 'Stake' }]} />
+            <span>from</span>
+            <ValueSocket parentId={blk.id} inputKey="INSTANCE" valueBlock={inp.INSTANCE} />
+            <RemoveBtn />
+          </div>
+        )
+
+      case 'labs_engine':
+        return (
+          <div {...shellProps} className="rounded-xl border shadow-lg text-[11px] min-w-[260px]">
+            <div className="px-3 py-1.5 flex items-center gap-2 font-bold">
+              <span>Engine</span>
+              <span className="px-1.5 py-0.5 rounded bg-violet-600 text-white text-[9px] font-extrabold uppercase">BETA</span>
+              <div className="ml-auto"><RemoveBtn /></div>
+            </div>
+            <div className="px-2 pb-2">
+              <StackDropzone blocks={st.DO} parentId={blk.id} subKey="DO" onDropBlock={() => dropIntoBlockStack(blk.id, 'DO')} emptyLabel="Drop Engine logic blocks" />
+            </div>
+          </div>
+        )
+
+      case 'labs_purchase':
+        return (
+          <div {...shellProps} className="inline-flex flex-col gap-1.5 px-3 py-2 rounded-lg border text-[11px] font-bold min-w-[200px]">
+            <div className="flex items-center gap-1.5">
+              <Settings className="w-3 h-3 text-blue-200" />
+              <span>Purchase</span>
+              <span className="px-1.5 py-0.5 rounded bg-violet-600 text-white text-[9px] font-extrabold uppercase">BETA</span>
+              <PillSelect value={f.CONTRACT || 'CALL'} disabled={!canEdit} style={{ backgroundColor: theme.pill }} onChange={(v) => updateBlockField(blk.id, 'CONTRACT', v)} options={[{ value: 'CALL', label: 'Rise' }, { value: 'PUT', label: 'Fall' }, { value: 'DIGITEVEN', label: 'Even' }, { value: 'DIGITOVER', label: 'Over' }]} />
+              <div className="ml-auto"><RemoveBtn /></div>
+            </div>
+            <div className="flex items-center gap-2 font-normal"><span>stake USD</span><ValueSocket parentId={blk.id} inputKey="STAKE" valueBlock={inp.STAKE} /></div>
+            <div className="flex items-center gap-2 font-normal"><span>trade</span><ValueSocket parentId={blk.id} inputKey="TRADE" valueBlock={inp.TRADE} /></div>
+          </div>
+        )
+
+      case 'labs_back_to_engine':
+        return (
+          <div {...shellProps} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-[11px] font-bold">
+            <span>Go back to Engine</span>
+            <span className="px-1.5 py-0.5 rounded bg-violet-600 text-white text-[9px] font-extrabold uppercase">BETA</span>
+            <RemoveBtn />
+          </div>
+        )
 
       // ── FORM BUILDER (Images 16-17) ──
       case 'form_builder_container':
