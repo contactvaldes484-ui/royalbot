@@ -6,7 +6,7 @@ const securityLogSchema = new mongoose.Schema({
   ip: { type: String, required: true, index: true },
   action: { 
     type: String, 
-    enum: ['register', 'login', 'login_failed', 'ip_blocked', 'multi_account_blocked', 'multi_ip_blocked', 'suspicious'],
+    enum: ['register', 'login', 'login_failed', 'ip_blocked', 'multi_account_blocked', 'multi_ip_blocked', 'suspicious', 'password_reset_request', 'password_reset'],
     required: true 
   },
   userAgent: { type: String, default: '' },

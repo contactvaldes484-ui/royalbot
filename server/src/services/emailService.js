@@ -287,6 +287,94 @@ class EmailService {
       return { success: false, error: err.message };
     }
   }
+
+  /**
+   * Envoie un email de réinitialisation de mot de passe (code 6 chiffres + lien direct)
+   */
+  async sendPasswordResetEmail(user, { code, resetUrl, expiresMinutes = 15 } = {}) {
+    if (!user || !user.email) {
+      return { success: false, delivered: false, error: 'Email utilisateur manquant.' };
+    }
+
+    const recipientEmail = String(user.email).toLowerCase().trim();
+    const recipientName = user.firstName ? `${user.firstName} ${user.lastName || ''}`.trim() : 'Trader';
+    const esc = (val) => String(val || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+    const transporter = await this.getTransporter();
+    if (!transporter) {
+      console.warn(`[emailService] SMTP non configuré : impossible d'envoyer l'email de réinitialisation à ${recipientEmail}.`);
+      return { success: false, delivered: false, reason: 'SMTP_NOT_CONFIGURED' };
+    }
+
+    const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Réinitialisation de votre mot de passe RoyalBot</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #0b0f19; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #e2e8f0;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #0b0f19; padding: 30px 10px;">
+    <tr>
+      <td align="center">
+        <table width="600" cellpadding="0" cellspacing="0" style="background-color: #121827; border: 1px solid #2d3748; border-radius: 16px; overflow: hidden;">
+          <tr>
+            <td style="background: linear-gradient(135deg, #6d28d9, #4f46e5); padding: 28px; text-align: center;">
+              <h1 style="margin: 0; font-size: 22px; font-weight: 800; color: #ffffff;">
+                🔐 Réinitialisation du mot de passe
+              </h1>
+              <p style="margin: 6px 0 0 0; color: #e9d5ff; font-size: 13px;">
+                RoyalBot — Sécurité de votre compte
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 28px;">
+              <p style="margin: 0 0 14px 0; font-size: 15px;">Bonjour <strong>${esc(recipientName)}</strong>,</p>
+              <p style="margin: 0 0 18px 0; font-size: 14px; color: #cbd5e1; line-height: 1.6;">
+                Vous avez demandé la réinitialisation de votre mot de passe RoyalBot. Utilisez le code ci-dessous sur la page de connexion ou cliquez directement sur le bouton :
+              </p>
+              <div style="background: #0f172a; border: 1px solid #4c1d95; border-radius: 12px; padding: 18px; text-align: center; margin: 20px 0;">
+                <p style="margin: 0 0 6px 0; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #94a3b8;">Code de vérification</p>
+                <div style="font-size: 32px; font-weight: 800; letter-spacing: 8px; color: #a78bfa; font-family: monospace;">${esc(code)}</div>
+                <p style="margin: 8px 0 0 0; font-size: 12px; color: #94a3b8;">Valable pendant ${expiresMinutes} minutes</p>
+              </div>
+              ${resetUrl ? `
+              <div style="text-align: center; margin: 24px 0;">
+                <a href="${esc(resetUrl)}" style="background: linear-gradient(135deg, #7c3aed, #4f46e5); color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 10px; font-weight: 700; font-size: 14px; display: inline-block;">
+                  Réinitialiser mon mot de passe
+                </a>
+              </div>` : ''}
+              <p style="margin: 18px 0 0 0; font-size: 12px; color: #64748b; line-height: 1.5;">
+                Si vous n'êtes pas à l'origine de cette demande, ignorez simplement cet email. Votre mot de passe actuel reste inchangé.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+    try {
+      const info = await transporter.sendMail({
+        from: process.env.SMTP_FROM || `"RoyalBot Support" <noreply@royal-bot.online>`,
+        to: recipientEmail,
+        subject: `🔐 Code de réinitialisation RoyalBot : ${code}`,
+        html,
+      });
+      console.log(`[emailService] Email reset mot de passe envoyé à ${recipientEmail}:`, info.messageId);
+      return { success: true, delivered: true, messageId: info.messageId };
+    } catch (err) {
+      console.error('[emailService] Erreur envoi email reset:', err.message);
+      return { success: false, delivered: false, error: err.message };
+    }
+  }
 }
 
 module.exports = new EmailService();

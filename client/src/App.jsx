@@ -161,6 +161,8 @@ export default function App() {
         <Route path="/pricing" element={<PublicLayout><Pricing /></PublicLayout>} />
         <Route path="/robots" element={<Navigate to="/shop" replace />} />
         <Route path="/login" element={<Suspense fallback={<LoadingFallback />}><Login /></Suspense>} />
+        <Route path="/forgot-password" element={<Suspense fallback={<LoadingFallback />}><Login /></Suspense>} />
+        <Route path="/reset-password" element={<Suspense fallback={<LoadingFallback />}><Login /></Suspense>} />
         <Route path="/register" element={<Suspense fallback={<LoadingFallback />}><Register /></Suspense>} />
         <Route path="/faq" element={<PublicLayout><FAQ /></PublicLayout>} />
         <Route path="/contact" element={<PublicLayout><Contact /></PublicLayout>} />
