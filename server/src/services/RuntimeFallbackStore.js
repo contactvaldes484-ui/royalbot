@@ -600,6 +600,16 @@ function createFallbackDerivAccountObject(raw) {
     return vault.decrypt(acc.tokenEnc);
   };
 
+  acc.setRefreshToken = function (rt) {
+    if (!rt) return;
+    acc.refreshTokenEnc = vault.encrypt(String(rt));
+  };
+
+  acc.getRefreshToken = function () {
+    if (!acc.refreshTokenEnc) return '';
+    try { return vault.decrypt(acc.refreshTokenEnc); } catch (_) { return ''; }
+  };
+
   const isOwner = raw.userEmail === 'valdeslando15@gmail.com' || String(raw.user) === '670000000000000000000002';
 
   acc.isTrialValid = function () {
@@ -621,6 +631,9 @@ function createFallbackDerivAccountObject(raw) {
     const copy = { ...acc };
     delete copy.setToken;
     delete copy.getToken;
+    delete copy.setRefreshToken;
+    delete copy.getRefreshToken;
+    delete copy.refreshTokenEnc;
     delete copy.isTrialValid;
     delete copy.getTrialDaysRemaining;
     delete copy.save;
@@ -1020,11 +1033,11 @@ class RuntimeFallbackStore {
     return newUser;
   }
 
-  async upsertDerivAccount({ userId, loginId, label, currency, balance, isDemo, affiliateVerified, affiliatePending, affiliateRequestedAt, token }) {
+  async upsertDerivAccount({ userId, loginId, label, currency, balance, isDemo, affiliateVerified, affiliatePending, affiliateRequestedAt, token, refreshToken }) {
     if (this.isDbConnected()) {
       try {
         const DerivAccount = require('../models/DerivAccount');
-        let acc = await DerivAccount.findOne({ user: userId, loginId }).select('+tokenEnc');
+        let acc = await DerivAccount.findOne({ user: userId, loginId }).select('+tokenEnc +refreshTokenEnc');
         if (!acc) {
           acc = new DerivAccount({
             user: userId,
@@ -1057,6 +1070,7 @@ class RuntimeFallbackStore {
           if (affiliateRequestedAt !== undefined) acc.affiliateRequestedAt = affiliateRequestedAt;
         }
         acc.setToken(token);
+        if (refreshToken && acc.setRefreshToken) acc.setRefreshToken(refreshToken);
         acc.lastCheck = new Date();
         await acc.save();
         return acc;
@@ -1089,6 +1103,7 @@ class RuntimeFallbackStore {
       existing.lastCheck = new Date();
     }
     existing.setToken(token);
+    if (refreshToken && existing.setRefreshToken) existing.setRefreshToken(refreshToken);
     this.derivAccounts.set(String(existing._id), existing);
     return existing;
   }
@@ -1097,7 +1112,7 @@ class RuntimeFallbackStore {
     if (this.isDbConnected()) {
       try {
         const DerivAccount = require('../models/DerivAccount');
-        const list = await DerivAccount.find({ user: userId }).select('+tokenEnc');
+        const list = await DerivAccount.find({ user: userId }).select('+tokenEnc +refreshTokenEnc');
         if (list.length > 0) return list;
       } catch (_) {}
     }
@@ -1125,7 +1140,7 @@ class RuntimeFallbackStore {
       try {
         const DerivAccount = require('../models/DerivAccount');
         const q = effectiveUserId ? { _id: accountId, user: effectiveUserId } : { _id: accountId };
-        const a = await DerivAccount.findOne(q).select('+tokenEnc');
+        const a = await DerivAccount.findOne(q).select('+tokenEnc +refreshTokenEnc');
         if (a) return a;
       } catch (_) {}
     }

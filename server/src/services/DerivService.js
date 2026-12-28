@@ -1,19 +1,28 @@
 'use strict';
 const WebSocket = require('ws');
 
+const PUBLIC_OPTIONS_WS_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
+
 class DerivService {
-  constructor({ token, loginId, appId, wsUrl } = {}) {
+  constructor({ token, refreshToken, loginId, appId, wsUrl, onTokenRefreshed } = {}) {
     this.token = token;
+    this.refreshToken = refreshToken || '';
     this.loginId = loginId || '';
     this.appId = appId || process.env.DERIV_APP_ID || '34HkkJSIK047dAEWEgXML';
     this.customWsUrl = wsUrl || process.env.DERIV_WS_URL || '';
+    this.onTokenRefreshed = typeof onTokenRefreshed === 'function' ? onTokenRefreshed : null;
     this._ws = null;
     this._connectingPromise = null;
     this._isAuthorized = false;
+    this._isOtpSocket = false;
+    this._isPublicOptionsSocket = false;
     this._authData = null;
     this._reqCounter = 1;
     this._pending = new Map(); // req_id -> { resolve, reject, timeout }
     this._idleTimer = null;
+    this._lastRestStatus = null;
+    this._lastRestError = '';
+    this._didRefreshToken = false;
   }
 
   _resetIdleTimer() {
@@ -36,6 +45,8 @@ class DerivService {
     }
     this._connectingPromise = null;
     this._isAuthorized = false;
+    this._isOtpSocket = false;
+    this._isPublicOptionsSocket = false;
   }
 
   async _resolveConfig() {
@@ -53,14 +64,41 @@ class DerivService {
     this._resolved = true;
   }
 
-  /**
-   * Récupère les comptes Options v1 via REST (GET https://api.derivws.com/trading/v1/options/accounts)
-   * Compatible avec les tokens OAuth 2.0 (ory_at_...) et les PATs Deriv v2
-   */
-  async fetchV2Accounts() {
+  async _refreshOAuthToken() {
+    if (!this.refreshToken || this._didRefreshToken) return false;
+    this._didRefreshToken = true;
     await this._resolveConfig();
-    if (!this.token) return null;
+    try {
+      const params = new URLSearchParams({
+        grant_type: 'refresh_token',
+        client_id: String(this.appId || '34HkkJSIK047dAEWEgXML').trim(),
+        refresh_token: String(this.refreshToken).trim(),
+      });
+      const resp = await fetch('https://auth.deriv.com/oauth2/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: params.toString(),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data?.access_token) return false;
 
+      this.token = data.access_token;
+      if (data.refresh_token) this.refreshToken = data.refresh_token;
+      if (this.onTokenRefreshed) {
+        try {
+          await this.onTokenRefreshed({
+            accessToken: this.token,
+            refreshToken: this.refreshToken,
+          });
+        } catch (_) {}
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  _buildV2Headers() {
     const headers = {
       Authorization: `Bearer ${this.token}`,
       Accept: 'application/json',
@@ -69,19 +107,38 @@ class DerivService {
     if (!String(this.token).startsWith('ory_at_') && this.appId) {
       headers['Deriv-App-ID'] = String(this.appId);
     }
+    return headers;
+  }
+
+  /**
+   * Récupère les comptes Options v1 via REST (GET https://api.derivws.com/trading/v1/options/accounts)
+   * Compatible avec les tokens OAuth 2.0 (ory_at_...) et les PATs Deriv v2
+   */
+  async fetchV2Accounts(allowRefresh = true) {
+    await this._resolveConfig();
+    if (!this.token) return null;
 
     try {
       const resp = await fetch('https://api.derivws.com/trading/v1/options/accounts', {
         method: 'GET',
-        headers,
+        headers: this._buildV2Headers(),
       });
-      if (!resp.ok) return null;
+      this._lastRestStatus = resp.status;
+      if ((resp.status === 401 || resp.status === 403) && allowRefresh && this.refreshToken) {
+        const refreshed = await this._refreshOAuthToken();
+        if (refreshed) return this.fetchV2Accounts(false);
+      }
+      if (!resp.ok) {
+        this._lastRestError = await resp.text().catch(() => '');
+        return null;
+      }
       const json = await resp.json();
       if (Array.isArray(json?.data) && json.data.length > 0) {
         return json.data;
       }
       return null;
-    } catch (_) {
+    } catch (err) {
+      this._lastRestError = err?.message || '';
       return null;
     }
   }
@@ -90,27 +147,28 @@ class DerivService {
    * Génère une URL WebSocket OTP authentifiée pour un compte Deriv v2 (ex: DOT90004580)
    * POST https://api.derivws.com/trading/v1/options/accounts/{accountId}/otp
    */
-  async _fetchOtpWsUrl(accountId) {
+  async _fetchOtpWsUrl(accountId, allowRefresh = true) {
     await this._resolveConfig();
     if (!this.token || !accountId) return null;
-
-    const headers = {
-      Authorization: `Bearer ${this.token}`,
-      Accept: 'application/json',
-    };
-    if (!String(this.token).startsWith('ory_at_') && this.appId) {
-      headers['Deriv-App-ID'] = String(this.appId);
-    }
 
     try {
       const resp = await fetch(
         `https://api.derivws.com/trading/v1/options/accounts/${encodeURIComponent(accountId)}/otp`,
-        { method: 'POST', headers }
+        { method: 'POST', headers: this._buildV2Headers() }
       );
-      if (!resp.ok) return null;
+      this._lastRestStatus = resp.status;
+      if ((resp.status === 401 || resp.status === 403) && allowRefresh && this.refreshToken) {
+        const refreshed = await this._refreshOAuthToken();
+        if (refreshed) return this._fetchOtpWsUrl(accountId, false);
+      }
+      if (!resp.ok) {
+        this._lastRestError = await resp.text().catch(() => '');
+        return null;
+      }
       const json = await resp.json();
       return json?.data?.url || json?.url || null;
-    } catch (_) {
+    } catch (err) {
+      this._lastRestError = err?.message || '';
       return null;
     }
   }
@@ -129,44 +187,74 @@ class DerivService {
 
       let targetWsUrl = null;
       let preAuthorizedByOtp = false;
+      let isPublicOptionsUrl = false;
 
-      // Si on a un compte Deriv v2 (DOT...) ou un token OAuth2 v2 (ory_at_...), tenter l'OTP WebSocket officiel
-      if (this.token && (String(this.loginId).startsWith('DOT') || String(this.token).startsWith('ory_at_'))) {
-        let acctId = this.loginId;
-        if (!acctId) {
-          const v2Accs = await this.fetchV2Accounts();
-          if (v2Accs && v2Accs.length > 0) {
-            acctId = v2Accs[0].account_id;
-            this.loginId = acctId;
-          }
-        }
-        if (acctId) {
-          const otpUrl = await this._fetchOtpWsUrl(acctId);
+      // 1. Si un token est présent, toujours tenter l'API officielle Deriv Options v1 (api.derivws.com + OTP)
+      if (this.token) {
+        if (this.loginId) {
+          const otpUrl = await this._fetchOtpWsUrl(this.loginId);
           if (otpUrl) {
             targetWsUrl = otpUrl;
             preAuthorizedByOtp = true;
           }
         }
+
+        // Si le loginId n'était pas renseigné ou n'a pas directement matché, interroger /options/accounts
+        if (!targetWsUrl) {
+          const v2Accs = await this.fetchV2Accounts();
+          if (v2Accs && v2Accs.length > 0) {
+            const wantDemo = String(this.loginId).startsWith('VRT') || String(this.loginId).startsWith('DOT');
+            const matched =
+              (this.loginId && v2Accs.find(a => a.account_id === this.loginId)) ||
+              (this.loginId && v2Accs.find(a => (a.account_type === 'demo') === wantDemo)) ||
+              v2Accs[0];
+            if (matched?.account_id) {
+              this.loginId = matched.account_id;
+              const otpUrl = await this._fetchOtpWsUrl(matched.account_id);
+              if (otpUrl) {
+                targetWsUrl = otpUrl;
+                preAuthorizedByOtp = true;
+              }
+            }
+          }
+        }
+
+        // Un token OAuth 2.0 (ory_at_...) ne fonctionne jamais sur l'ancien ws.derivws.com/v3
+        if (!targetWsUrl && String(this.token).startsWith('ory_at_') && (this._lastRestStatus === 401 || this._lastRestStatus === 403)) {
+          this._connectingPromise = null;
+          const authErr = new Error('Session Deriv expirée. Cliquez sur « Connecter votre Compte Deriv → Se connecter avec Deriv en 1-Clic » pour reconnecter votre compte.');
+          authErr.code = 'DERIV_AUTH_EXPIRED';
+          throw authErr;
+        }
       }
 
-      // Fallback sur le WebSocket v3 standard (note: /websockets/v3 requiert un app_id numérique, ex: 1089)
+      // Fallback sur les endpoints WebSocket
       const numericAppId = /^\d+$/.test(String(this.appId)) ? String(this.appId) : '1089';
       const buildMirrorUrl = (base) => {
         const clean = String(base).trim();
+        if (clean.includes('/trading/v1/options/ws/')) return clean;
         if (clean.includes('app_id=')) return clean.replace(/app_id=[^&]+/, `app_id=${numericAppId}`);
         return `${clean.replace(/\/$/, '')}?app_id=${numericAppId}`;
       };
 
       const candidateUrls = [];
       if (targetWsUrl) {
-        candidateUrls.push(targetWsUrl, targetWsUrl);
+        candidateUrls.push({ url: targetWsUrl, isOtp: true, isPublic: false });
+        candidateUrls.push({ url: targetWsUrl, isOtp: true, isPublic: false });
+      } else if (!this.token) {
+        // Pour les données publiques (ticks_history, active_symbols), utiliser api.derivws.com/public en priorité
+        candidateUrls.push({ url: PUBLIC_OPTIONS_WS_URL, isOtp: false, isPublic: true });
+        const primary = buildMirrorUrl(this.customWsUrl || 'wss://ws.derivws.com/websockets/v3');
+        if (primary !== PUBLIC_OPTIONS_WS_URL) {
+          candidateUrls.push({ url: primary, isOtp: false, isPublic: false });
+        }
       } else {
         const primary = buildMirrorUrl(this.customWsUrl || 'wss://ws.derivws.com/websockets/v3');
         candidateUrls.push(
-          primary,
-          `wss://green.derivws.com/websockets/v3?app_id=${numericAppId}`,
-          `wss://blue.derivws.com/websockets/v3?app_id=${numericAppId}`,
-          `wss://ws.binaryws.com/websockets/v3?app_id=${numericAppId}`
+          { url: primary, isOtp: false, isPublic: false },
+          { url: `wss://green.derivws.com/websockets/v3?app_id=${numericAppId}`, isOtp: false, isPublic: false },
+          { url: `wss://blue.derivws.com/websockets/v3?app_id=${numericAppId}`, isOtp: false, isPublic: false },
+          { url: `wss://ws.binaryws.com/websockets/v3?app_id=${numericAppId}`, isOtp: false, isPublic: false }
         );
       }
 
@@ -175,9 +263,9 @@ class DerivService {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
       };
 
-      const connectSingle = (url) => new Promise((resolve, reject) => {
+      const connectSingle = (entry) => new Promise((resolve, reject) => {
         let settled = false;
-        const ws = new WebSocket(url, { headers: wsHeaders, handshakeTimeout: 10000 });
+        const ws = new WebSocket(entry.url, { headers: wsHeaders, handshakeTimeout: 10000 });
         const connectTimeout = setTimeout(() => {
           if (settled) return;
           settled = true;
@@ -191,8 +279,9 @@ class DerivService {
           clearTimeout(connectTimeout);
           this._ws = ws;
           this._connectingPromise = null;
-          this._isAuthorized = preAuthorizedByOtp;
-          this._isOtpSocket = preAuthorizedByOtp;
+          this._isAuthorized = Boolean(entry.isOtp && preAuthorizedByOtp);
+          this._isOtpSocket = Boolean(entry.isOtp);
+          this._isPublicOptionsSocket = Boolean(entry.isPublic);
           this._resetIdleTimer();
           resolve(ws);
         });
@@ -202,15 +291,15 @@ class DerivService {
             const data = JSON.parse(raw);
             const reqId = data.req_id;
             if (reqId && this._pending.has(reqId)) {
-              const entry = this._pending.get(reqId);
+              const p = this._pending.get(reqId);
               this._pending.delete(reqId);
-              clearTimeout(entry.timeout);
+              clearTimeout(p.timeout);
               if (data.error) {
                 const err = new Error(data.error.message || 'Erreur Deriv API');
                 err.code = data.error.code;
-                entry.reject(err);
+                p.reject(err);
               } else {
-                entry.resolve(data);
+                p.resolve(data);
               }
             }
           } catch (_) {}
@@ -221,9 +310,10 @@ class DerivService {
           this._connectingPromise = null;
           this._isAuthorized = false;
           this._isOtpSocket = false;
-          for (const [, entry] of this._pending.entries()) {
-            clearTimeout(entry.timeout);
-            entry.reject(new Error('Connexion Deriv fermée'));
+          this._isPublicOptionsSocket = false;
+          for (const [, p] of this._pending.entries()) {
+            clearTimeout(p.timeout);
+            p.reject(new Error('Connexion Deriv fermée'));
           }
           this._pending.clear();
         });
@@ -241,15 +331,26 @@ class DerivService {
       let lastErr = null;
       for (let idx = 0; idx < candidateUrls.length; idx++) {
         try {
+          isPublicOptionsUrl = candidateUrls[idx].isPublic;
           return await connectSingle(candidateUrls[idx]);
         } catch (err) {
           lastErr = err;
           if (idx < candidateUrls.length - 1) {
-            await new Promise(r => setTimeout(r, 350 * (idx + 1)));
+            await new Promise(r => setTimeout(r, 300 * (idx + 1)));
           }
         }
       }
       this._connectingPromise = null;
+
+      const errMsg = String(lastErr?.message || '');
+      if (this.token && errMsg.includes('530')) {
+        const friendly = (this._lastRestStatus === 401 || this._lastRestStatus === 403)
+          ? new Error('Session Deriv expirée ou token non valide sur api.derivws.com. Reconnectez votre compte via « Connecter votre Compte Deriv → Se connecter avec Deriv en 1-Clic ».')
+          : new Error('Serveur WebSocket Deriv hérité indisponible (erreur 530). Reconnectez votre compte via « Se connecter avec Deriv en 1-Clic » (API officielle api.derivws.com).');
+        friendly.code = 'DERIV_AUTH_EXPIRED';
+        throw friendly;
+      }
+
       throw lastErr || new Error('Impossible de se connecter au serveur WebSocket Deriv');
     })();
 
@@ -308,6 +409,12 @@ class DerivService {
       return authObj;
     }
 
+    if (String(this.token).startsWith('ory_at_') && (this._lastRestStatus === 401 || this._lastRestStatus === 403)) {
+      const err = new Error('Session Deriv expirée. Veuillez reconnecter votre compte Deriv en 1 clic.');
+      err.code = 'DERIV_AUTH_EXPIRED';
+      throw err;
+    }
+
     // 2. Fallback sur WebSocket v3 standard ({ authorize: token })
     const res = await this._sendRaw({ authorize: this.token });
     this._isAuthorized = true;
@@ -326,9 +433,10 @@ class DerivService {
 
   /**
    * Liste des symboles actifs (Volatility, Crash/Boom, Forex...)
+   * Utilise toujours le flux public api.derivws.com en priorité (évite les erreurs 530).
    */
   async getActiveSymbols() {
-    if (this.token && (String(this.loginId).startsWith('DOT') || String(this.token).startsWith('ory_at_'))) {
+    if (this.token) {
       const pub = new DerivService({ token: '' });
       try {
         return await pub.getActiveSymbols();
@@ -336,15 +444,21 @@ class DerivService {
         pub.close();
       }
     }
-    const res = await this._send({ active_symbols: 'brief', product_type: 'basic' });
-    return res.active_symbols || [];
+    try {
+      const res = await this._send({ active_symbols: 'brief' });
+      return res.active_symbols || [];
+    } catch (_) {
+      const res = await this._send({ active_symbols: 'brief', product_type: 'basic' });
+      return res.active_symbols || [];
+    }
   }
 
   /**
    * Historique des derniers ticks
+   * Utilise toujours le flux public api.derivws.com en priorité (évite les erreurs 530).
    */
   async getTicksHistory(symbol, count = 100) {
-    if (this.token && (String(this.loginId).startsWith('DOT') || String(this.token).startsWith('ory_at_'))) {
+    if (this.token) {
       const pub = new DerivService({ token: '' });
       try {
         return await pub.getTicksHistory(symbol, count);
@@ -385,7 +499,8 @@ class DerivService {
       basePayload.barrier = String(barrier);
     }
 
-    const primaryPayload = this._isOtpSocket
+    const useUnderlying = this._isOtpSocket || this._isPublicOptionsSocket;
+    const primaryPayload = useUnderlying
       ? { ...basePayload, underlying_symbol: symbol }
       : { ...basePayload, symbol };
 
@@ -394,7 +509,7 @@ class DerivService {
       return res.proposal;
     } catch (err) {
       // Fallback automatique si le serveur attendait symbol au lieu de underlying_symbol (ou inversement)
-      const fallbackPayload = this._isOtpSocket
+      const fallbackPayload = useUnderlying
         ? { ...basePayload, symbol }
         : { ...basePayload, underlying_symbol: symbol };
       try {
@@ -429,6 +544,6 @@ class DerivService {
   }
 }
 
+DerivService.PUBLIC_OPTIONS_WS_URL = PUBLIC_OPTIONS_WS_URL;
+
 module.exports = DerivService;
-
-

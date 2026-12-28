@@ -56,7 +56,7 @@ router.post('/oauth-login', async (req, res) => {
           error: tokenData.error_description || tokenData.error || 'Échec de l\'échange du code OAuth Deriv.',
         });
       }
-      accounts = [{ acct: 'DERIV', token: tokenData.access_token, cur: 'USD' }];
+      accounts = [{ acct: 'DERIV', token: tokenData.access_token, refreshToken: tokenData.refresh_token || '', cur: 'USD' }];
     }
 
     if (!Array.isArray(accounts) || accounts.length === 0) {
@@ -76,6 +76,7 @@ router.post('/oauth-login', async (req, res) => {
             for (const subAcc of authData.account_list) {
               verifiedItems.push({
                 token: item.token,
+                refreshToken: item.refreshToken || '',
                 cur: subAcc.currency || item.cur || 'USD',
                 authData: {
                   ...authData,
@@ -87,7 +88,7 @@ router.post('/oauth-login', async (req, res) => {
               });
             }
           } else {
-            verifiedItems.push({ token: item.token, cur: item.cur, authData });
+            verifiedItems.push({ token: item.token, refreshToken: item.refreshToken || '', cur: item.cur, authData });
           }
         }
       } catch (err) {
@@ -163,7 +164,7 @@ router.post('/oauth-login', async (req, res) => {
     const newPartnerIds = [];
     let partnerEmailFound = '';
 
-    for (const { token, cur, authData } of verifiedItems) {
+    for (const { token, refreshToken, cur, authData } of verifiedItems) {
       if (user?.partnerLocked) {
         const allowedIds = Array.isArray(user.partnerLoginIds) ? user.partnerLoginIds : [];
         const sameEmail = user.partnerDerivEmail && authData.email && user.partnerDerivEmail.toLowerCase() === authData.email.toLowerCase();
@@ -194,6 +195,7 @@ router.post('/oauth-login', async (req, res) => {
         affiliatePending: Boolean(affCheck.pending),
         affiliateRequestedAt: affCheck.pending ? new Date() : undefined,
         token,
+        refreshToken,
       });
 
       if (affCheck.isAffiliated || affCheck.pending) {
@@ -204,6 +206,7 @@ router.post('/oauth-login', async (req, res) => {
 
       const safe = acc.toObject ? acc.toObject() : { ...acc };
       delete safe.tokenEnc;
+      delete safe.refreshTokenEnc;
       safe.isTrialValid = acc.isTrialValid ? acc.isTrialValid() : true;
       safe.trialDaysRemaining = acc.getTrialDaysRemaining ? acc.getTrialDaysRemaining() : 7;
       synced.push(safe);

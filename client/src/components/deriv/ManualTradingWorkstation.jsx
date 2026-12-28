@@ -86,9 +86,8 @@ export default function ManualTradingWorkstation({
 
   useEffect(() => {
     let active = true
-    const appId = '1089' // ID numérique officiel Deriv pour l'accès aux flux WebSocket temps réel
-    // Utilisation de ws.binaryws.com (CDN direct et stable Deriv évitant le code 520 Cloudflare sur ws.derivws.com)
-    const wsUrl = `wss://ws.binaryws.com/websockets/v3?app_id=${appId}&l=FR&brand=deriv`
+    // Utilisation de l'API WebSocket publique officielle Deriv (api.derivws.com) évitant les erreurs 530 Cloudflare sur ws.derivws.com / ws.binaryws.com
+    const wsUrl = 'wss://api.derivws.com/trading/v1/options/ws/public'
 
     function connect() {
       try {

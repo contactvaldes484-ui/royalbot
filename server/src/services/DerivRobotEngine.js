@@ -596,12 +596,23 @@ class DerivRobotEngine {
 
     // Rafraîchir le solde du compte directement auprès de Deriv
     let token = '';
+    let refreshToken = '';
     try {
       token = acc.getToken ? acc.getToken() : (acc.token || '');
+      refreshToken = acc.getRefreshToken ? acc.getRefreshToken() : '';
     } catch (_) {}
     if (token) {
       try {
-        const dsCheck = new DerivService({ token, loginId: acc.loginId });
+        const dsCheck = new DerivService({
+          token,
+          refreshToken,
+          loginId: acc.loginId,
+          onTokenRefreshed: async ({ accessToken, refreshToken: newRt }) => {
+            if (acc.setToken && accessToken) acc.setToken(accessToken);
+            if (acc.setRefreshToken && newRt) acc.setRefreshToken(newRt);
+            if (acc.save) await acc.save().catch(() => {});
+          },
+        });
         const authInfo = await dsCheck.authorize();
         if (authInfo?.balance !== undefined) {
           acc.balance = Number(authInfo.balance);
@@ -881,8 +892,10 @@ class DerivRobotEngine {
 
       const bot = await fallbackStore.findDerivBotById(session.bot);
       let token = '';
+      let refreshToken = '';
       try {
         token = acc.getToken ? acc.getToken() : (acc.token || '');
+        refreshToken = acc.getRefreshToken ? acc.getRefreshToken() : '';
       } catch (e) {
         console.warn('Error reading token from account:', e.message);
       }
@@ -891,7 +904,16 @@ class DerivRobotEngine {
         return;
       }
 
-      ds = new DerivService({ token, loginId: acc.loginId });
+      ds = new DerivService({
+        token,
+        refreshToken,
+        loginId: acc.loginId,
+        onTokenRefreshed: async ({ accessToken, refreshToken: newRt }) => {
+          if (acc.setToken && accessToken) acc.setToken(accessToken);
+          if (acc.setRefreshToken && newRt) acc.setRefreshToken(newRt);
+          if (acc.save) await acc.save().catch(() => {});
+        },
+      });
 
       // Analyse du marché sur 50 ticks et confirmation de signal Sniper Élite
       const history = await ds.getTicksHistory(session.symbol, 50).catch(() => null);
@@ -1084,6 +1106,9 @@ class DerivRobotEngine {
             botName: bot?.name || session.botName,
             error: `Erreur Deriv (${targetContractType}) : ${err.message}`,
           });
+        }
+        if (err?.code === 'DERIV_AUTH_EXPIRED') {
+          await this.pauseSession(sessionId, session.user).catch(() => {});
         }
         return;
       }

@@ -10,8 +10,9 @@ const DerivAccountSchema = new mongoose.Schema({
   balance:  { type: Number, default: 0 },
 
   // Token chiffré AES-256-GCM
-  tokenEnc:  { type: String, required: true, select: false },
-  tokenMask: { type: String, default: '' },
+  tokenEnc:        { type: String, required: true, select: false },
+  refreshTokenEnc: { type: String, default: '', select: false },
+  tokenMask:       { type: String, default: '' },
 
   // Période d'essai de 7 jours offerte à chaque utilisateur
   trialStartDate: { type: Date, default: Date.now },
@@ -43,6 +44,20 @@ DerivAccountSchema.methods.setToken = function (token) {
 
 DerivAccountSchema.methods.getToken = function () {
   return vault.decrypt(this.tokenEnc);
+};
+
+DerivAccountSchema.methods.setRefreshToken = function (refreshToken) {
+  if (!refreshToken) return;
+  this.refreshTokenEnc = vault.encrypt(String(refreshToken));
+};
+
+DerivAccountSchema.methods.getRefreshToken = function () {
+  if (!this.refreshTokenEnc) return '';
+  try {
+    return vault.decrypt(this.refreshTokenEnc);
+  } catch (_) {
+    return '';
+  }
 };
 
 // Vérifie si l'essai gratuit de 7 jours est toujours en cours
