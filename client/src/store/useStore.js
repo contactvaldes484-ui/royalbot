@@ -172,6 +172,8 @@ const useStore = create((set, get) => ({
     set({ ws: null, wsConnected: false })
   },
 
+  derivAuthExpired: false,
+  setDerivAuthExpired: (val) => set({ derivAuthExpired: Boolean(val) }),
   clearLiveTrades: () => set({ liveTrades: [], liveEvents: [] }),
 
   handleWSMessage: (msg) => {
@@ -361,6 +363,9 @@ const useStore = create((set, get) => ({
         break
       }
       case 'deriv_robot_error': {
+        if (msg.code === 'DERIV_AUTH_EXPIRED' || String(msg.error || '').includes('Session Deriv expir')) {
+          set({ derivAuthExpired: true })
+        }
         get().addNotification?.({
           type: 'error',
           title: `⚠️ Erreur Robot ${msg.botName || 'Deriv'}`,

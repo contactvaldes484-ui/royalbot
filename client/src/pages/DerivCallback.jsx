@@ -95,6 +95,7 @@ export default function DerivCallback() {
       sessionStorage.removeItem('deriv_pkce_verifier')
 
       if (res.data?.success && res.data?.accounts?.length) {
+        useStore.getState().setDerivAuthExpired?.(false)
         if (res.data.token && res.data.user) {
           localStorage.setItem('token', res.data.token)
           setAuth(res.data.user, res.data.token)

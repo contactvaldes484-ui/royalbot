@@ -4,13 +4,14 @@ const WebSocket = require('ws');
 const PUBLIC_OPTIONS_WS_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
 
 class DerivService {
-  constructor({ token, refreshToken, loginId, appId, wsUrl, onTokenRefreshed } = {}) {
+  constructor({ token, refreshToken, loginId, appId, wsUrl, onTokenRefreshed, persistent = false } = {}) {
     this.token = token;
     this.refreshToken = refreshToken || '';
     this.loginId = loginId || '';
     this.appId = appId || process.env.DERIV_APP_ID || '34HkkJSIK047dAEWEgXML';
     this.customWsUrl = wsUrl || process.env.DERIV_WS_URL || '';
     this.onTokenRefreshed = typeof onTokenRefreshed === 'function' ? onTokenRefreshed : null;
+    this.persistent = Boolean(persistent);
     this._ws = null;
     this._connectingPromise = null;
     this._isAuthorized = false;
@@ -20,19 +21,44 @@ class DerivService {
     this._reqCounter = 1;
     this._pending = new Map(); // req_id -> { resolve, reject, timeout }
     this._idleTimer = null;
+    this._heartbeatTimer = null;
     this._lastRestStatus = null;
     this._lastRestError = '';
     this._didRefreshToken = false;
   }
 
+  _startHeartbeat() {
+    this._stopHeartbeat();
+    if (!this.persistent) return;
+    this._heartbeatTimer = setInterval(() => {
+      if (this._ws && this._ws.readyState === WebSocket.OPEN) {
+        try {
+          this._ws.send(JSON.stringify({ ping: 1 }));
+        } catch (_) {}
+      } else {
+        this._stopHeartbeat();
+      }
+    }, 25000);
+  }
+
+  _stopHeartbeat() {
+    if (this._heartbeatTimer) {
+      clearInterval(this._heartbeatTimer);
+      this._heartbeatTimer = null;
+    }
+  }
+
   _resetIdleTimer() {
     if (this._idleTimer) clearTimeout(this._idleTimer);
+    // Les connexions persistantes de robots utilisent le heartbeat ping (25s) au lieu de couper après 30s
+    if (this.persistent) return;
     this._idleTimer = setTimeout(() => {
       this.close();
     }, 30000);
   }
 
   close() {
+    this._stopHeartbeat();
     if (this._idleTimer) {
       clearTimeout(this._idleTimer);
       this._idleTimer = null;
@@ -282,6 +308,7 @@ class DerivService {
           this._isAuthorized = Boolean(entry.isOtp && preAuthorizedByOtp);
           this._isOtpSocket = Boolean(entry.isOtp);
           this._isPublicOptionsSocket = Boolean(entry.isPublic);
+          this._startHeartbeat();
           this._resetIdleTimer();
           resolve(ws);
         });
@@ -306,6 +333,7 @@ class DerivService {
         });
 
         ws.on('close', () => {
+          this._stopHeartbeat();
           this._ws = null;
           this._connectingPromise = null;
           this._isAuthorized = false;
@@ -480,10 +508,11 @@ class DerivService {
    * Compatible à la fois avec le nouveau WebSocket OTP Deriv v2 (underlying_symbol) et le WebSocket v3 (symbol)
    */
   async getProposal({ symbol, contractType, amount, duration = 5, durationUnit = 't', barrier, currency = 'USD' }) {
+    // Ouvrir/réutiliser d'abord la connexion WebSocket (un socket OTP déjà ouvert reste autorisé sans rappeler REST /options/accounts)
+    await this._ensureSocket();
     if (this.token && !this._isAuthorized) {
       await this.authorize();
     }
-    await this._ensureSocket();
 
     const basePayload = {
       proposal: 1,

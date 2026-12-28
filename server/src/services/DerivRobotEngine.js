@@ -5,10 +5,48 @@ const fallbackStore = require('./RuntimeFallbackStore');
 class DerivRobotEngine {
   constructor() {
     this.active = new Map(); // sessionId -> { handle, accountId }
+    this.sessionSockets = new Map(); // sessionId -> persistent DerivService
     this.busySessions = new Set(); // sessionId in flight
     this.skippedCounts = new Map(); // sessionId -> consecutive skipped ticks
     this.virtualStates = new Map(); // sessionId -> { inVirtualMode, virtualLosses, virtualWins, virtualStreak }
     this.stopRequestedAt = new Map(); // sessionId -> timestamp (ms) when stop was requested
+  }
+
+  _createPersistentSocket(acc, token, refreshToken) {
+    return new DerivService({
+      token,
+      refreshToken,
+      loginId: acc.loginId,
+      persistent: true,
+      onTokenRefreshed: async ({ accessToken, refreshToken: newRt }) => {
+        if (acc.setToken && accessToken) acc.setToken(accessToken);
+        if (acc.setRefreshToken && newRt) acc.setRefreshToken(newRt);
+        if (acc.save) await acc.save().catch(() => {});
+      },
+    });
+  }
+
+  _getOrCreateSessionSocket(sessionId, acc, token, refreshToken) {
+    const existing = this.sessionSockets.get(sessionId);
+    if (existing) {
+      // Si l'utilisateur a reconnecté son compte Deriv entre-temps, mettre à jour le jeton
+      if (token && existing.token !== token) {
+        existing.close();
+      } else {
+        return existing;
+      }
+    }
+    const created = this._createPersistentSocket(acc, token, refreshToken);
+    this.sessionSockets.set(sessionId, created);
+    return created;
+  }
+
+  _closeSessionSocket(sessionId) {
+    const existing = this.sessionSockets.get(sessionId);
+    if (existing) {
+      try { existing.close(); } catch (_) {}
+      this.sessionSockets.delete(sessionId);
+    }
   }
 
   /**
@@ -594,33 +632,41 @@ class DerivRobotEngine {
     const userMartingaleMultiplier = Number(overrides.martingaleMultiplier || 1);
     const hasExplicitMartingale = Boolean(overrides.martingaleEnabled) && userMartingaleMultiplier > 1;
 
-    // Rafraîchir le solde du compte directement auprès de Deriv
+    // Vérifier immédiatement la session Deriv & pré-ouvrir un WebSocket persistant authentifié
     let token = '';
     let refreshToken = '';
+    let preOpenedDs = null;
     try {
       token = acc.getToken ? acc.getToken() : (acc.token || '');
       refreshToken = acc.getRefreshToken ? acc.getRefreshToken() : '';
     } catch (_) {}
     if (token) {
+      const dsCheck = this._createPersistentSocket(acc, token, refreshToken);
       try {
-        const dsCheck = new DerivService({
-          token,
-          refreshToken,
-          loginId: acc.loginId,
-          onTokenRefreshed: async ({ accessToken, refreshToken: newRt }) => {
-            if (acc.setToken && accessToken) acc.setToken(accessToken);
-            if (acc.setRefreshToken && newRt) acc.setRefreshToken(newRt);
+        await dsCheck._ensureSocket();
+        if (!dsCheck._isAuthorized) {
+          const authInfo = await dsCheck.authorize();
+          if (authInfo?.balance !== undefined) {
+            acc.balance = Number(authInfo.balance);
+            acc.lastCheck = new Date();
             if (acc.save) await acc.save().catch(() => {});
-          },
-        });
-        const authInfo = await dsCheck.authorize();
-        if (authInfo?.balance !== undefined) {
-          acc.balance = Number(authInfo.balance);
-          acc.lastCheck = new Date();
-          if (acc.save) await acc.save().catch(() => {});
+          }
+        } else {
+          // Rafraîchir le solde via le WebSocket déjà ouvert
+          const bal = await dsCheck.getBalance().catch(() => null);
+          if (bal?.balance !== undefined) {
+            acc.balance = Number(bal.balance);
+            acc.lastCheck = new Date();
+            if (acc.save) await acc.save().catch(() => {});
+          }
         }
+        preOpenedDs = dsCheck;
+      } catch (err) {
         dsCheck.close();
-      } catch (_) {}
+        if (err?.code === 'DERIV_AUTH_EXPIRED') {
+          throw err;
+        }
+      }
     }
 
     const isDoubleOverFlatBot = /Double\s*Over\s*With\s*analysis/i.test(String(bot?.name || ''));
@@ -742,6 +788,9 @@ class DerivRobotEngine {
     });
 
     await this._spawn(session);
+    if (preOpenedDs) {
+      this.sessionSockets.set(session._id.toString(), preOpenedDs);
+    }
 
     // Exécuter un premier cycle immédiatement après 1s pour une réactivité instantanée
     setTimeout(() => {
@@ -904,16 +953,7 @@ class DerivRobotEngine {
         return;
       }
 
-      ds = new DerivService({
-        token,
-        refreshToken,
-        loginId: acc.loginId,
-        onTokenRefreshed: async ({ accessToken, refreshToken: newRt }) => {
-          if (acc.setToken && accessToken) acc.setToken(accessToken);
-          if (acc.setRefreshToken && newRt) acc.setRefreshToken(newRt);
-          if (acc.save) await acc.save().catch(() => {});
-        },
-      });
+      ds = this._getOrCreateSessionSocket(sessionId, acc, token, refreshToken);
 
       // Analyse du marché sur 50 ticks et confirmation de signal Sniper Élite
       const history = await ds.getTicksHistory(session.symbol, 50).catch(() => null);
@@ -932,7 +972,6 @@ class DerivRobotEngine {
             message: `Analyse des ticks · En attente de setup sniper favorable (tick ${skippedCount + 1})...`,
           });
         }
-        ds.close();
         return;
       }
 
@@ -960,7 +999,6 @@ class DerivRobotEngine {
 
         // Éviter les doublons sur exactement le même tick
         if (latestTickTime && vState.lastTickTime === latestTickTime) {
-          ds.close();
           return;
         }
         vState.lastTickTime = latestTickTime || Date.now();
@@ -1020,7 +1058,6 @@ class DerivRobotEngine {
                   message: statusMsg,
                 });
               }
-              ds.close();
               return; // Attend la prochaine perte virtuelle requise
             } else {
               // Condition de déclenchement atteinte !
@@ -1052,7 +1089,6 @@ class DerivRobotEngine {
                 message: statusMsg,
               });
             }
-            ds.close();
             return;
           }
         }
@@ -1072,12 +1108,10 @@ class DerivRobotEngine {
           });
         }
         await this.pauseSession(sessionId, session.user).catch(() => {});
-        ds.close();
         return;
       }
 
       if (this.stopRequestedAt.has(sessionId) || !this.active.has(sessionId)) {
-        ds.close();
         return;
       }
 
@@ -1097,13 +1131,14 @@ class DerivRobotEngine {
         });
       } catch (err) {
         this.busySessions.delete(sessionId);
-        ds.close();
+        this._closeSessionSocket(sessionId);
         console.warn(`Deriv proposal error [${sessionId}]:`, err.message);
         if (global.broadcastToUser) {
           global.broadcastToUser(session.user.toString(), {
             type: 'deriv_robot_error',
             sessionId,
             botName: bot?.name || session.botName,
+            code: err?.code || undefined,
             error: `Erreur Deriv (${targetContractType}) : ${err.message}`,
           });
         }
@@ -1115,7 +1150,6 @@ class DerivRobotEngine {
 
       if (!proposal?.id || this.stopRequestedAt.has(sessionId) || !this.active.has(sessionId)) {
         this.busySessions.delete(sessionId);
-        ds.close();
         return;
       }
 
@@ -1126,22 +1160,25 @@ class DerivRobotEngine {
         buyRes = await ds.buyContract(proposal.id, proposal.ask_price);
       } catch (err) {
         this.busySessions.delete(sessionId);
-        ds.close();
+        this._closeSessionSocket(sessionId);
         console.warn(`Deriv buy error [${sessionId}]:`, err.message);
         if (global.broadcastToUser) {
           global.broadcastToUser(session.user.toString(), {
             type: 'deriv_robot_error',
             sessionId,
             botName: bot?.name || session.botName,
+            code: err?.code || undefined,
             error: `Erreur Deriv (achat contrat) : ${err.message}`,
           });
+        }
+        if (err?.code === 'DERIV_AUTH_EXPIRED') {
+          await this.pauseSession(sessionId, session.user).catch(() => {});
         }
         return;
       }
 
       if (!buyRes?.contract_id) {
         this.busySessions.delete(sessionId);
-        ds.close();
         return;
       }
 
@@ -1186,7 +1223,6 @@ class DerivRobotEngine {
         }
 
         this.busySessions.delete(sessionId);
-        ds.close();
         return;
       }
 
@@ -1283,11 +1319,11 @@ class DerivRobotEngine {
           trade.exitTick = status?.exit_tick ?? trade.entryTick;
           if (trade.save) await trade.save().catch(() => {});
 
-          // Rafraîchir le solde après règlement
+          // Rafraîchir le solde après règlement directement sur le WebSocket ouvert (sans appel REST /options/accounts)
           try {
-            const authAfter = await activeDs.authorize();
-            if (authAfter?.balance !== undefined) {
-              acc.balance = Number(authAfter.balance);
+            const balAfter = await activeDs.getBalance();
+            if (balAfter?.balance !== undefined) {
+              acc.balance = Number(balAfter.balance);
               acc.lastCheck = new Date();
               if (acc.save) await acc.save().catch(() => {});
             }
@@ -1455,13 +1491,16 @@ class DerivRobotEngine {
           }
         } catch (_) {
         } finally {
-          activeDs.close();
+          // Garder le WebSocket persistant ouvert tant que la session est active
+          if (!this.active.has(sessionId) || this.stopRequestedAt.has(sessionId)) {
+            this._closeSessionSocket(sessionId);
+          }
           this.busySessions.delete(sessionId);
         }
       }, waitSeconds * 1000);
 
     } catch (err) {
-      if (ds) ds.close();
+      this._closeSessionSocket(sessionId);
       this.busySessions.delete(sessionId);
       console.warn(`DerivRobotEngine tick error [${sessionId}]:`, err.message);
       try {
@@ -1561,6 +1600,9 @@ class DerivRobotEngine {
     if (!preserveBusy) this.busySessions.delete(sessionId);
     this.skippedCounts.delete(sessionId);
     this.virtualStates.delete(sessionId);
+    if (!preserveBusy || !this.busySessions.has(sessionId)) {
+      this._closeSessionSocket(sessionId);
+    }
     const e = this.active.get(sessionId);
     if (e) {
       clearInterval(e.handle);

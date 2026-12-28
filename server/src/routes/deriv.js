@@ -356,7 +356,8 @@ router.post('/accounts/connect', authenticate, async (req, res) => {
 
     res.json({ success: true, account: safe, authData, affiliate: affCheck });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    const status = err?.code === 'DERIV_AUTH_EXPIRED' ? 401 : 400;
+    res.status(status).json({ error: err.message, code: err?.code || undefined });
   } finally {
     ds.close();
   }
@@ -552,7 +553,8 @@ router.post('/proposal', authenticate, async (req, res) => {
     });
     res.json({ proposal });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    const status = err?.code === 'DERIV_AUTH_EXPIRED' ? 401 : 400;
+    res.status(status).json({ error: err.message, code: err?.code || undefined });
   } finally {
     if (ds) ds.close();
   }
@@ -635,7 +637,8 @@ router.post('/manual-trade', authenticate, async (req, res) => {
 
     res.json({ success: true, trade, buyRes });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    const status = err?.code === 'DERIV_AUTH_EXPIRED' ? 401 : 400;
+    res.status(status).json({ error: err.message, code: err?.code || undefined });
   } finally {
     if (ds) ds.close();
   }
@@ -902,7 +905,8 @@ router.post('/sessions/start', authenticate, async (req, res) => {
     const session = await derivEngine.startSession(req.user._id, accountId, effectiveBotId, settings || {});
     res.json({ success: true, session });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    const status = err?.code === 'DERIV_AUTH_EXPIRED' ? 401 : 400;
+    res.status(status).json({ error: err.message, code: err?.code || undefined });
   }
 });
 

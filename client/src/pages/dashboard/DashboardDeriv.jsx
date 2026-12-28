@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 
 export default function DashboardDeriv() {
-  const { user, derivLiveTrades, derivStreamClearedAt, derivSessionStatuses } = useStore()
+  const { user, derivLiveTrades, derivStreamClearedAt, derivSessionStatuses, derivAuthExpired, setDerivAuthExpired } = useStore()
   const [activeTab, setActiveTab] = useState('manual') // 'manual' | 'robots'
   const [accounts, setAccounts] = useState([])
   const [selectedAccountId, setSelectedAccountId] = useState('')
@@ -433,6 +433,7 @@ export default function DashboardDeriv() {
         },
       })
       if (res.data?.success) {
+        setDerivAuthExpired?.(false)
         setSelectedBotForStart(null)
         setActiveTab('robots')
         await loadSessionsAndTrades()
@@ -441,7 +442,16 @@ export default function DashboardDeriv() {
         }, 150)
       }
     } catch (err) {
-      alert(err.response?.data?.error || err.message)
+      const code = err.response?.data?.code
+      const msg = err.response?.data?.error || err.message
+      if (code === 'DERIV_AUTH_EXPIRED' || err.response?.status === 401 || String(msg).includes('Session Deriv expir')) {
+        setDerivAuthExpired?.(true)
+        setSelectedBotForStart(null)
+        setConnectError(msg)
+        setShowConnectModal(true)
+      } else {
+        alert(msg)
+      }
     } finally {
       setStartingBot(false)
     }
@@ -533,6 +543,42 @@ export default function DashboardDeriv() {
             </Button>
           </div>
         </div>
+
+        {/* Alerte session Deriv expirée avec reconnexion 1-Clic immédiate */}
+        {derivAuthExpired && (
+          <div className="mt-4 p-4 rounded-xl bg-rose-950/70 border border-rose-500/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+              <div className="text-xs space-y-1">
+                <p className="font-bold text-rose-200 text-sm">Session Deriv expirée — Reconnexion requise</p>
+                <p className="text-rose-200/85">
+                  Deriv fait expirer automatiquement les sessions OAuth après un certain délai. Cliquez sur <strong>Reconnecter Deriv en 1-Clic</strong> pour relancer immédiatement votre robot (ou utilisez un <strong>Token API Personnel</strong> qui n&apos;expire pas pour trader 24h/24).
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setDerivAuthExpired?.(false)
+                  startDerivOAuth(settings?.derivAppId || '34HkkJSIK047dAEWEgXML')
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow cursor-pointer"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                Reconnecter Deriv en 1-Clic
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowConnectModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-rose-400/40 text-rose-200 hover:bg-rose-500/20 cursor-pointer"
+              >
+                <Key className="w-3.5 h-3.5" />
+                Token Permanent
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Alerte si période d'essai expirée ou désactivée */}
         {!canRunRobots && (
@@ -1229,7 +1275,10 @@ export default function DashboardDeriv() {
 
             <form onSubmit={handleConnectAccount} className="space-y-4">
               <div>
-                <label className="text-xs text-slate-300 font-semibold mb-1 block">Token API Deriv</label>
+                <label className="text-xs text-slate-300 font-semibold mb-1 block">Token API Deriv (Recommandé 24h/24 — sans expiration)</label>
+                <p className="text-[11px] text-slate-400 mb-2">
+                  Contrairement à la connexion OAuth qui expire périodiquement sur Deriv, un <strong>Token API Personnel (PAT)</strong> avec permission <em>Trade</em> reste actif en continu.
+                </p>
                 <Input
                   type="password"
                   placeholder="Ex: a1b2c3d4e5f6..."
