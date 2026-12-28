@@ -8,6 +8,7 @@ import useStore from '../../store/useStore'
 import { adminAPI, botAPI, groupAPI, reviewAPI } from '../../lib/api'
 import { formatCurrency, formatDate, formatNumber } from '../../lib/utils'
 import BackButton from '../../components/ui/BackButton'
+import SEO from '../../components/SEO'
 import {
   LayoutDashboard, Users, Bot, Wallet, BarChart3, Bell, Settings,
   TrendingUp, Crown, Activity, DollarSign, Loader2, Search,
@@ -121,6 +122,7 @@ export function AdminLayout() {
 
   return (
     <div className="flex h-screen overflow-hidden bg-background">
+      <SEO title="Administration" path={location.pathname} noIndex />
       {/* Desktop Sidebar */}
       <aside className="w-72 flex-col bg-[#090D24]/95 backdrop-blur-xl border-r border-indigo-400/20 hidden md:flex h-full">
         {renderSidebarContent()}

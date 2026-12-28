@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
+import SEO from '../components/SEO'
 import { Button } from '../components/ui/button'
 import { Card, CardContent } from '../components/ui/card'
 import { Badge } from '../components/ui/badge'
@@ -162,9 +163,38 @@ export default function ShopRobotDetail() {
 
   const avg = robot.ratingAverage || 0
   const count = robot.ratingCount || 0
+  const isFreeRobot = Number(robot.price || 0) === 0 || robot.billingCycle === 'free'
+  const productJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: robot.name,
+    description: robot.description || `Robot de trading automatisé ${robot.name} disponible sur RoyalBot.`,
+    image: robot.image || undefined,
+    offers: {
+      '@type': 'Offer',
+      price: String(isFreeRobot ? 0 : (robot.price || 0)),
+      priceCurrency: String(robot.currency || 'XAF').toUpperCase(),
+      availability: 'https://schema.org/InStock',
+    },
+    ...(count > 0 ? {
+      aggregateRating: {
+        '@type': 'AggregateRating',
+        ratingValue: Number(avg.toFixed(1)),
+        reviewCount: count,
+      },
+    } : {}),
+  }
 
   return (
     <div className="min-h-screen py-12">
+      <SEO
+        title={`${robot.name} - Robot de Trading`}
+        path={`/shop/robots/${robot.slug || slug}`}
+        description={(robot.description || `Découvrez, testez et téléchargez ${robot.name} sur la marketplace RoyalBot.`).slice(0, 160)}
+        image={robot.image || undefined}
+        type="product"
+        jsonLd={productJsonLd}
+      />
       <div className="container mx-auto px-4">
         <Button variant="ghost" size="sm" asChild className="mb-6">
           <Link to="/shop"><ArrowLeft className="h-4 w-4 mr-2" /> Retour à la boutique</Link>

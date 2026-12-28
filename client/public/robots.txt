@@ -3,5 +3,7 @@ Allow: /
 Disallow: /dashboard
 Disallow: /admin
 Disallow: /api
+Disallow: /ws
+Disallow: /deriv/callback
 
-Sitemap: https://royalbot.pro/sitemap.xml
+Sitemap: https://royal-bot.online/sitemap.xml

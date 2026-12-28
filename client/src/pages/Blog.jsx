@@ -56,7 +56,7 @@ export default function Blog() {
 
   return (
     <div className="min-h-screen py-20">
-      <SEO title="Blog" path="/blog" description="Articles, guides et analyses sur le trading crypto automatisé sur Binance (Spot & Futures). Stratégies, tutoriels et actualités." />
+      <SEO title="Blog Trading Automatisé" path="/blog" description="Articles, guides et analyses sur les robots de trading automatisés Deriv, MT4/MT5 Forex, Binance et Bybit. Stratégies et tutoriels." />
       <div className="container mx-auto px-4">
         <motion.div className="text-center mb-16" initial="hidden" animate="visible" variants={stagger}>
           <motion.h1 variants={fadeUp} className="text-4xl md:text-5xl font-bold mb-4">

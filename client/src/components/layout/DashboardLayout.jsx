@@ -4,6 +4,7 @@ import useStore from '../../store/useStore'
 import { BinanceLogo } from '../binance/BinanceKit'
 import PWAInstallBanner from '../PWAInstallBanner'
 import BackButton from '../ui/BackButton'
+import SEO from '../SEO'
 import {
   LayoutDashboard, Bot, BarChart3, History, Wallet, Settings,
   CreditCard, Users, ChevronLeft, ChevronRight, LogOut, Crown,
@@ -69,6 +70,7 @@ export default function DashboardLayout() {
 
   return (
     <div className="flex h-screen overflow-hidden bg-background">
+      <SEO title="Espace Client" path={location.pathname} noIndex />
       {/* Sidebar */}
       <aside className={`${collapsed ? 'w-16' : 'w-64'} flex flex-col border-r border-indigo-400/20 bg-[#090D24]/95 backdrop-blur-xl transition-all duration-300 hidden md:flex`}>
         {/* Logo */}

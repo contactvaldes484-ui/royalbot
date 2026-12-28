@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { Card, CardContent } from '../components/ui/card'
+import SEO from '../components/SEO'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { Badge } from '../components/ui/badge'
@@ -85,6 +86,11 @@ export default function CopyTrading() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-background to-violet-500/5">
+      <SEO
+        title="Copy Trading IA"
+        path="/copy-trading"
+        description="Copiez automatiquement les meilleurs traders et robots de trading IA sur RoyalBot en toute sécurité."
+      />
       {/* Hero */}
       <section className="border-b bg-gradient-to-r from-violet-500/10 via-blue-500/10 to-cyan-500/10">
         <div className="max-w-7xl mx-auto px-4 py-12">

@@ -57,16 +57,36 @@ function AccordionItem({ question, answer }) {
 }
 
 export default function FAQ() {
+  const faqJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: faqs.flatMap((cat) =>
+      cat.items.map((item) => ({
+        '@type': 'Question',
+        name: item.q,
+        acceptedAnswer: {
+          '@type': 'Answer',
+          text: item.a,
+        },
+      }))
+    ),
+  }
+
   return (
     <div className="min-h-screen py-20">
-      <SEO title="FAQ" path="/faq" description="Questions fréquentes sur UltimateBot : robots de trading crypto sur Binance, sécurité des clés API, fonctionnement, performances." />
+      <SEO
+        title="FAQ - Questions Fréquentes"
+        path="/faq"
+        description="Questions fréquentes sur RoyalBot : robots de trading automatisés Deriv, MT4/MT5 Forex, Binance et Bybit, sécurité des clés API, Bot Builder et tarifs."
+        jsonLd={faqJsonLd}
+      />
       <div className="container mx-auto px-4 max-w-3xl">
         <motion.div className="text-center mb-16" initial="hidden" animate="visible" variants={stagger}>
           <motion.h1 variants={fadeUp} className="text-4xl md:text-5xl font-bold mb-4">
             Questions <span className="gradient-text">Fréquentes</span>
           </motion.h1>
           <motion.p variants={fadeUp} className="text-lg text-muted-foreground">
-            Tout ce que vous devez savoir sur UltimateBot.
+            Tout ce que vous devez savoir sur RoyalBot.
           </motion.p>
         </motion.div>
 

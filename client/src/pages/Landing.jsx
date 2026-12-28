@@ -410,22 +410,23 @@ export default function Landing() {
     { icon: Smartphone, title: 'Mobile First', desc: 'Interface responsive optimisée pour smartphone, tablette et desktop.' },
   ]
 
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://royal-bot.online'
   const jsonLd = {
     '@context': 'https://schema.org',
-    '@type': 'WebApplication',
+    '@type': 'SoftwareApplication',
     name: 'RoyalBot',
-    url: 'https://royalbot.pro',
+    url: origin,
     applicationCategory: 'FinanceApplication',
     operatingSystem: 'Web',
-    description: 'Plateforme de robots de trading crypto automatisés sur Binance — BTC, ETH, BNB, Spot & Futures.',
-    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD', description: 'Accès gratuit à tous les robots' },
+    description: 'Plateforme de robots de trading automatisés multi-brokers : Deriv, MT4/MT5 Forex, Binance et Bybit. Marketplace de robots, Bot Builder visuel et Copy Trading.',
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD', description: 'Accès gratuit aux robots et démo multi-marchés' },
   }
 
   return (
     <div className="min-h-screen overflow-x-hidden w-full max-w-full">
       <SEO
         path="/"
-        description="Plateforme de robots de trading crypto automatisés sur Binance (Spot & Futures). BTC, ETH, BNB, SOL. Trading automatique, signaux en direct, analytics avancés."
+        description="Plateforme de robots de trading automatisés multi-brokers : Deriv, MT4/MT5 Forex, Binance (Spot & Futures) et Bybit. Marketplace, Bot Builder visuel & Copy Trading."
         jsonLd={jsonLd}
       />
 

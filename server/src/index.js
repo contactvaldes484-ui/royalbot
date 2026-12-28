@@ -205,20 +205,52 @@ app.all('/api/*', (req, res) => {
   res.status(404).json({ error: `Route ${req.method} ${req.originalUrl} introuvable.`, code: 'NOT_FOUND' });
 });
 
+// Dynamic SEO endpoints (robots.txt + sitemap.xml)
+const SeoService = require('./services/SeoService');
+
+app.get('/robots.txt', (req, res) => {
+  const siteUrl = SeoService.resolveSiteUrl(req);
+  res.type('text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.send(SeoService.buildRobotsTxt(siteUrl));
+});
+
+app.get('/sitemap.xml', async (req, res) => {
+  try {
+    const siteUrl = SeoService.resolveSiteUrl(req);
+    const xml = await SeoService.buildSitemapXml(siteUrl);
+    res.type('application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=1800');
+    res.send(xml);
+  } catch (err) {
+    res.status(500).type('text/plain').send('Failed to generate sitemap');
+  }
+});
+
 // Serve frontend static build if client/dist exists (cPanel / Monolith deployment)
 const clientDist = path.resolve(__dirname, '../../client/dist');
 if (fs.existsSync(clientDist)) {
   app.use(express.static(clientDist, {
+    index: false,
     setHeaders: (res, filePath) => {
       if (filePath.endsWith('index.html') || filePath.endsWith('sw.js')) {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
       }
     },
   }));
-  app.get('*', (req, res, next) => {
+  app.get('*', async (req, res, next) => {
     if (req.path.startsWith('/api') || req.path.startsWith('/ws')) return next();
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-    res.sendFile(path.join(clientDist, 'index.html'));
+    const indexPath = path.join(clientDist, 'index.html');
+    try {
+      const rawHtml = await fs.promises.readFile(indexPath, 'utf8');
+      const siteUrl = SeoService.resolveSiteUrl(req);
+      const meta = await SeoService.resolveRouteMeta(req.path, siteUrl);
+      const hydratedHtml = SeoService.injectHtmlMeta(rawHtml, meta);
+      res.type('text/html; charset=utf-8').send(hydratedHtml);
+    } catch {
+      res.sendFile(indexPath);
+    }
   });
 }
 

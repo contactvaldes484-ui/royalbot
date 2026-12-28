@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
+import SEO from '../components/SEO'
 import { Button } from '../components/ui/button'
 import { Card, CardContent } from '../components/ui/card'
 import { Badge } from '../components/ui/badge'
@@ -300,6 +301,11 @@ export default function Backtest() {
 
   return (
     <div className="min-h-screen py-12">
+      <SEO
+        title="Backtest Robot Trading Démo"
+        path="/backtest"
+        description="Testez nos stratégies de robots de trading sur données historiques et simulées en mode démo gratuit sur RoyalBot."
+      />
       <div className="container mx-auto px-4">
         {/* Back link */}
         <div className="mb-4">

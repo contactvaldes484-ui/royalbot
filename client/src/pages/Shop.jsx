@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
+import SEO from '../components/SEO'
 import { Button } from '../components/ui/button'
 import { Card, CardContent } from '../components/ui/card'
 import { Badge } from '../components/ui/badge'
@@ -236,6 +237,11 @@ export default function Shop() {
 
   return (
     <div className="min-h-screen py-12">
+      <SEO
+        title="Marketplace Robot Forex & Trading"
+        path="/shop"
+        description="Testez, achetez ou téléchargez nos robots de trading MT4/MT5 Forex, Deriv et Crypto publiés par nos experts sur RoyalBot."
+      />
       <div className="container mx-auto px-4">
         {/* Header */}
         <motion.div className="text-center mb-10" initial="hidden" animate="visible" variants={stagger}>
