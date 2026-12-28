@@ -9,7 +9,7 @@ import {
   LayoutDashboard, Bot, BarChart3, History, Wallet, Settings,
   CreditCard, Users, ChevronLeft, ChevronRight, LogOut, Crown,
   Sun, Moon, Monitor, BookOpen, MessageCircle, Copy, DollarSign, Brain, Activity, Bell, Bitcoin, Zap, Send,
-  TrendingUp, Menu, X
+  TrendingUp, Menu, X, ShoppingBag
 } from 'lucide-react'
 
 export default function DashboardLayout() {
@@ -51,6 +51,7 @@ export default function DashboardLayout() {
     { icon: Bot, label: 'Robots de Trading', href: '/dashboard/bots', highlight: true },
     { icon: TrendingUp, label: 'Robots Forex MT4/MT5', href: '/dashboard/forex-robots', highlight: true },
     { icon: Zap, label: 'Deriv SmartTrader', href: '/dashboard/deriv', highlight: true },
+    { icon: ShoppingBag, label: 'Marketplace Robots', href: '/dashboard/shop', highlight: true },
     { icon: Bitcoin, label: 'Binance & Bybit', href: '/dashboard/binance' },
     { icon: Activity, label: 'Scanner IA', href: aiScannerUrl, external: true, highlight: true },
     { icon: BarChart3, label: 'Analytics', href: '/dashboard/analytics' },
@@ -285,7 +286,7 @@ export default function DashboardLayout() {
 
         {/* Mobile bottom nav */}
         <div className="md:hidden fixed bottom-0 left-0 right-0 z-50 border-t border-indigo-400/20 bg-[#090D24]/95 backdrop-blur-xl flex items-center overflow-x-auto justify-between px-1 py-2 gap-1">
-          {[menuItems[0], menuItems[1], menuItems[2], menuItems[3], menuItems[4], menuItems[5]].map(item => item && (
+          {menuItems.slice(0, 7).map(item => item && (
             item.external ? (
               <a
                 key={item.label}

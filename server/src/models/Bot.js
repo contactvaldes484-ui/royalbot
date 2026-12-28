@@ -56,7 +56,7 @@ const botSchema = new mongoose.Schema({
   
   // Pricing
   price: { type: Number, default: 0 },
-  currency: { type: String, default: 'USD' },
+  currency: { type: String, default: 'XAF' },
   billingCycle: { type: String, enum: ['free', 'monthly', 'quarterly', 'yearly', 'lifetime'], default: 'monthly' },
   commissionRate: { type: Number, default: 0 },
   accessType: { type: String, enum: ['purchase', 'rental', 'subscription'], default: 'purchase' },

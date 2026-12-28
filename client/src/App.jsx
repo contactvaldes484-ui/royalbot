@@ -183,6 +183,9 @@ export default function App() {
         <Route path="/dashboard" element={<DashboardLayout />}>
           <Route index element={<DashboardHome />} />
           <Route path="bots" element={<DashboardBots />} />
+          <Route path="shop" element={<Shop />} />
+          <Route path="shop/robots/:slug" element={<ShopRobotDetail />} />
+          <Route path="shop/vendors/:vendorId" element={<ShopVendorDetail />} />
           <Route path="forex-robots" element={<DashboardForexRobots />} />
           <Route path="analytics" element={<DashboardAnalytics />} />
           <Route path="trades" element={<DashboardTrades />} />

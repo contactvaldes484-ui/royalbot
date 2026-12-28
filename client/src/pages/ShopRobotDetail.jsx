@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { useParams, useNavigate, Link } from 'react-router-dom'
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import SEO from '../components/SEO'
 import { Button } from '../components/ui/button'
@@ -30,6 +30,9 @@ const stagger = { visible: { transition: { staggerChildren: 0.08 } } }
 export default function ShopRobotDetail() {
   const { slug } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
+  const isDashboard = location.pathname.startsWith('/dashboard')
+  const shopBase = isDashboard ? '/dashboard/shop' : '/shop'
   const { isAuthenticated, user } = useStore()
   const isFullyAuthenticated = isAuthenticated && !user?.requiresEmailAuth
 
@@ -186,18 +189,19 @@ export default function ShopRobotDetail() {
   }
 
   return (
-    <div className="min-h-screen py-12">
+    <div className={isDashboard ? 'py-2' : 'min-h-screen py-12'}>
       <SEO
         title={`${robot.name} - Robot de Trading`}
         path={`/shop/robots/${robot.slug || slug}`}
         description={(robot.description || `Découvrez, testez et téléchargez ${robot.name} sur la marketplace RoyalBot.`).slice(0, 160)}
         image={robot.image || undefined}
         type="product"
+        noIndex={isDashboard}
         jsonLd={productJsonLd}
       />
-      <div className="container mx-auto px-4">
+      <div className={isDashboard ? 'max-w-6xl mx-auto' : 'container mx-auto px-4'}>
         <Button variant="ghost" size="sm" asChild className="mb-6">
-          <Link to="/shop"><ArrowLeft className="h-4 w-4 mr-2" /> Retour à la boutique</Link>
+          <Link to={shopBase}><ArrowLeft className="h-4 w-4 mr-2" /> Retour à la boutique</Link>
         </Button>
 
         <motion.div className="max-w-5xl mx-auto" initial="hidden" animate="visible" variants={stagger}>
@@ -226,7 +230,7 @@ export default function ShopRobotDetail() {
                   <span className="text-xl font-bold">
                     {(Number(robot.price || 0) === 0 || robot.billingCycle === 'free')
                       ? 'Gratuit'
-                      : (String(robot.currency || 'USD').toUpperCase() === 'XAF'
+                      : (String(robot.currency || 'XAF').toUpperCase() === 'XAF'
                         ? `${Number(robot.price || 0).toLocaleString('fr-FR')} XAF`
                         : `$${robot.price}`)}
                   </span>

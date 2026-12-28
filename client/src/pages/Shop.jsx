@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import SEO from '../components/SEO'
 import { Button } from '../components/ui/button'
@@ -22,7 +22,7 @@ const stagger = { visible: { transition: { staggerChildren: 0.08 } } }
 const formatShopPrice = (price, currency, billingCycle) => {
   const n = Number(price || 0)
   if (n === 0 || billingCycle === 'free') return 'Gratuit'
-  return String(currency || 'USD').toUpperCase() === 'XAF'
+  return String(currency || 'XAF').toUpperCase() === 'XAF'
     ? `${n.toLocaleString('fr-FR')} XAF`
     : `$${n}`
 }
@@ -31,6 +31,9 @@ export default function Shop() {
   const { isAuthenticated, user } = useStore()
   const isFullyAuthenticated = isAuthenticated && !user?.requiresEmailAuth
   const navigate = useNavigate()
+  const location = useLocation()
+  const isDashboard = location.pathname.startsWith('/dashboard')
+  const shopBase = isDashboard ? '/dashboard/shop' : '/shop'
 
   const [robots, setRobots] = useState([])
   const [loading, setLoading] = useState(true)
@@ -236,13 +239,14 @@ export default function Shop() {
   ]
 
   return (
-    <div className="min-h-screen py-12">
+    <div className={isDashboard ? 'py-2' : 'min-h-screen py-12'}>
       <SEO
         title="Marketplace Robot Forex & Trading"
         path="/shop"
         description="Testez, achetez ou téléchargez nos robots de trading MT4/MT5 Forex, Deriv et Crypto publiés par nos experts sur RoyalBot."
+        noIndex={isDashboard}
       />
-      <div className="container mx-auto px-4">
+      <div className={isDashboard ? 'max-w-7xl mx-auto' : 'container mx-auto px-4'}>
         {/* Header */}
         <motion.div className="text-center mb-10" initial="hidden" animate="visible" variants={stagger}>
           <motion.div variants={fadeUp}>
@@ -487,7 +491,7 @@ export default function Shop() {
                         <div className="flex justify-between text-sm font-bold pt-1 border-t mt-1">
                           <span>Total</span>
                           <span>
-                            {cart.every(i => String(i.currency || 'USD').toUpperCase() === 'XAF')
+                            {cart.every(i => String(i.currency || 'XAF').toUpperCase() === 'XAF')
                               ? `${Number(cartTotal || 0).toLocaleString('fr-FR')} XAF`
                               : `$${cartTotal.toFixed(2)}`}
                           </span>
@@ -693,7 +697,7 @@ export default function Shop() {
                       </div>
 
                       <h3 className="font-bold text-base mb-1">
-                        <Link to={`/shop/robots/${robot.slug}`} className="hover:underline">
+                        <Link to={`${shopBase}/robots/${robot.slug}`} className="hover:underline">
                           {robot.name}
                         </Link>
                       </h3>
@@ -703,7 +707,7 @@ export default function Shop() {
                         <p className="text-[11px] text-muted-foreground mb-2">
                           Vendeur :{' '}
                           <Link
-                            to={`/shop/vendors/${robot.vendor.slug || robot.vendor._id}`}
+                            to={`${shopBase}/vendors/${robot.vendor.slug || robot.vendor._id}`}
                             className="font-medium text-violet-500 hover:underline"
                           >
                             {robot.vendor.firstName} {robot.vendor.lastName}

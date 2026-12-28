@@ -13,7 +13,7 @@ import BotBuilder from '../../components/deriv/BotBuilder'
 import {
   TrendingUp, TrendingDown, Bot, Play, Square, Pause, ShieldCheck,
   AlertTriangle, RefreshCw, Key, ExternalLink, Activity, Sparkles, CheckCircle2,
-  Clock, Zap, DollarSign, BarChart2, Layers
+  Clock, Zap, DollarSign, BarChart2, Layers, X
 } from 'lucide-react'
 
 export default function DashboardDeriv() {
@@ -1046,17 +1046,29 @@ export default function DashboardDeriv() {
 
       {/* ── MODAL : CONFIGURATION ET DÉMARRAGE DE ROBOT ────────────────── */}
       {selectedBotForStart && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-2xl">
-            <h3 className="text-lg font-bold text-white flex items-center gap-2">
-              <Bot className="w-5 h-5 text-emerald-400" />
-              Lancer {selectedBotForStart.name}
-            </h3>
-            <p className="text-xs text-slate-400">
-              Configurez vos limites de risque avant de démarrer la session automatique.
-            </p>
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
+          <div className="w-full max-w-md max-h-[88dvh] bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden my-auto">
+            <div className="px-5 pt-5 pb-3 border-b border-slate-800 shrink-0">
+              <div className="flex items-start justify-between gap-2">
+                <h3 className="text-base sm:text-lg font-bold text-white flex items-center gap-2 min-w-0">
+                  <Bot className="w-5 h-5 text-emerald-400 shrink-0" />
+                  <span className="truncate">Lancer {selectedBotForStart.name}</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setSelectedBotForStart(null)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 shrink-0"
+                  aria-label="Fermer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <p className="text-xs text-slate-400 mt-1">
+                Configurez vos limites de risque avant de démarrer la session automatique.
+              </p>
+            </div>
 
-            <div className="space-y-3">
+            <div className="px-5 py-4 space-y-3 overflow-y-auto overscroll-contain flex-1 min-h-0">
               <div>
                 <label className="text-xs text-slate-300 font-semibold mb-1 block">Mise Initiale ($)</label>
                 <Input
@@ -1102,7 +1114,7 @@ export default function DashboardDeriv() {
                         setBotMartingale(defMult > 1 ? defMult : 2)
                       }
                     }}
-                    className="rounded accent-emerald-500 w-4 h-4"
+                    className="rounded accent-emerald-500 w-4 h-4 shrink-0"
                   />
                   <span>Activer le multiplicateur Martingale après perte</span>
                 </label>
@@ -1114,9 +1126,9 @@ export default function DashboardDeriv() {
 
                 {useBotMartingale && (
                   <div className="pt-1">
-                    <div className="flex justify-between items-center mb-1">
+                    <div className="flex justify-between items-center gap-2 mb-1">
                       <label className="text-xs text-slate-300 font-semibold block">Multiplicateur Martingale (ex: 2, 3, 5)</label>
-                      <span className="text-[11px] font-mono text-emerald-400 font-bold">
+                      <span className="text-[11px] font-mono text-emerald-400 font-bold shrink-0">
                         {`Mise après 1ère perte : ${(Number(botStake || 1) * Number(botMartingale || 2)).toFixed(2)}`}
                       </span>
                     </div>
@@ -1138,7 +1150,7 @@ export default function DashboardDeriv() {
                 {selectedBotForStart.defaultSettings?.virtualHook?.enabled && (
                   <div className="p-3 rounded-xl border border-emerald-500/40 bg-emerald-950/30 text-xs text-emerald-300 space-y-1">
                     <div className="flex items-center gap-1.5 font-bold text-emerald-200">
-                      <Sparkles className="w-4 h-4 text-emerald-400" />
+                      <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
                       <span>Virtual Hook &amp; Simulation Active</span>
                     </div>
                     <p className="text-[11px] text-slate-300">
@@ -1149,7 +1161,7 @@ export default function DashboardDeriv() {
               </div>
             </div>
 
-            <div className="flex gap-2 pt-2">
+            <div className="flex gap-2 px-5 py-4 border-t border-slate-800 bg-slate-900 shrink-0">
               <Button
                 variant="outline"
                 onClick={() => setSelectedBotForStart(null)}
@@ -1171,8 +1183,8 @@ export default function DashboardDeriv() {
 
       {/* ── MODAL : CONNECTER UN COMPTE DERIV ─────────────────────────── */}
       {showConnectModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
+          <div className="w-full max-w-md max-h-[88dvh] overflow-y-auto overscroll-contain bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-2xl my-auto">
             <h3 className="text-lg font-bold text-white flex items-center gap-2">
               <Key className="w-5 h-5 text-emerald-400" />
               Connecter votre Compte Deriv

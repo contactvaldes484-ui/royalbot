@@ -871,7 +871,7 @@ export function AdminBots() {
   const [botForm, setBotForm] = useState({
     name: '', tier: '', description: '', platforms: ['mt4', 'mt5'],
     supportedContracts: [], supportedSymbols: '',
-    price: 0, billingCycle: 'monthly', commissionRate: 0,
+    price: 0, currency: 'XAF', billingCycle: 'monthly', commissionRate: 0,
     minCapital: 0, minTradeAmount: 0.35,
     features: '', icon: 'Bot', color: '#8b5cf6', badge: '', isPopular: false,
     defaultSettings: {
@@ -976,6 +976,7 @@ export function AdminBots() {
         ...botForm,
         name: derivedName,
         tier: derivedTier,
+        currency: 'XAF',
         supportedSymbols: String(botForm.supportedSymbols || '').split(',').map(s => s.trim()).filter(Boolean),
         features: String(botForm.features || '').split('\n').map(s => s.trim()).filter(Boolean),
         isUploaded: !!botForm.robotFile,
@@ -1491,7 +1492,7 @@ export function AdminBots() {
                       }} />
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium">{b.name} <span className="text-xs text-muted-foreground capitalize">({b.tier})</span></p>
-                        <p className="text-xs text-muted-foreground">{b.platforms?.join(', ')} Â· {b.price > 0 ? `$${b.price}` : 'Gratuit'}</p>
+                        <p className="text-xs text-muted-foreground">{b.platforms?.join(', ')} · {(Number(b.price || 0) > 0 && b.billingCycle !== 'free') ? `${Number(b.price).toLocaleString('fr-FR')} XAF` : 'Gratuit'}</p>
                       </div>
                     </button>
                   ))}
@@ -1589,8 +1590,8 @@ export function AdminBots() {
                   {/* Price + Capital */}
                   <div className="grid grid-cols-3 gap-2 mb-3 p-2 bg-muted/30 rounded-lg text-center">
                     <div>
-                      <p className="text-[10px] text-muted-foreground">Prix</p>
-                      <p className="text-xs font-bold">{b.price > 0 ? `$${b.price}` : 'Gratuit'}</p>
+                      <p className="text-[10px] text-muted-foreground">Prix (XAF)</p>
+                      <p className="text-xs font-bold">{(Number(b.price || 0) > 0 && b.billingCycle !== 'free') ? `${Number(b.price).toLocaleString('fr-FR')} XAF` : 'Gratuit'}</p>
                       {b.billingCycle && b.billingCycle !== 'free' && (
                         <p className="text-[9px] text-muted-foreground capitalize">{b.billingCycle}</p>
                       )}

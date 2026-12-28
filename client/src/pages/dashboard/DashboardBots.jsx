@@ -732,19 +732,19 @@ export default function DashboardBots() {
 
       {/* ── MODAL DE LANCEMENT SÉCURISÉ ── */}
       {selectedBotForStart && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="bg-background border rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b">
-              <div className="flex items-center gap-2">
-                <Bot className="h-5 w-5 text-primary" />
-                <h3 className="font-bold text-base">Lancer {selectedBotForStart.name}</h3>
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-background border rounded-2xl w-full max-w-md max-h-[88dvh] shadow-2xl flex flex-col overflow-hidden my-auto">
+            <div className="flex items-center justify-between px-5 pt-5 pb-3 border-b shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <Bot className="h-5 w-5 text-primary shrink-0" />
+                <h3 className="font-bold text-base truncate">Lancer {selectedBotForStart.name}</h3>
               </div>
-              <button onClick={() => setSelectedBotForStart(null)} className="text-muted-foreground hover:text-foreground">
+              <button onClick={() => setSelectedBotForStart(null)} className="text-muted-foreground hover:text-foreground shrink-0">
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="space-y-3 text-xs">
+            <div className="px-5 py-4 space-y-3 text-xs overflow-y-auto overscroll-contain flex-1 min-h-0">
               <div>
                 <label className="font-semibold block mb-1">Mise initiale (Stake USD)</label>
                 <Input
@@ -829,7 +829,7 @@ export default function DashboardBots() {
               </div>
             </div>
 
-            <div className="flex gap-2 pt-2">
+            <div className="flex gap-2 px-5 py-4 border-t bg-background shrink-0">
               <Button variant="outline" onClick={() => setSelectedBotForStart(null)} className="w-1/2">
                 Annuler
               </Button>
