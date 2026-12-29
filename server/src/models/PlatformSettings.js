@@ -103,8 +103,11 @@ const platformSettingsSchema = new mongoose.Schema({
   annualDiscountPercent: { type: Number, default: 10 }, // Réduction (%) sur les plans annuels (0 = annulée)
 
   // SEO
-  metaTitle: { type: String, default: 'RoyalBot — Trading Automatisé' },
-  metaDescription: { type: String, default: 'Plateforme de robots de trading automatisés multi-marchés pour Deriv, Binance et Bybit.' },
+  metaTitle: { type: String, default: 'RoyalBot — Robots de Trading Automatisés Deriv, Forex & Crypto' },
+  metaDescription: { type: String, default: 'Plateforme de robots de trading automatisés multi-brokers : Deriv, MT4/MT5 Forex, Binance et Bybit. Marketplace, Bot Builder & Copy Trading.' },
+  metaKeywords: { type: String, default: 'RoyalBot, robot trading automatique, Deriv bot, robot MT4 MT5 forex, robot Binance, robot Bybit, marketplace robot trading, bot builder' },
+  googleSiteVerification: { type: String, default: '' },
+  bingSiteVerification: { type: String, default: '' },
 
 }, { timestamps: true });
 

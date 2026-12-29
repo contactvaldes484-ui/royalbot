@@ -761,7 +761,7 @@ router.put('/settings', async (req, res) => {
       'metaApiToken', 'forexRobotsMonthlyPriceXaf', 'forexRobotsSubscriptionEnabled', 'forexRobotsFree',
       'adminWithdrawalFeePercent', 'annualDiscountPercent',
       'binanceRobotsPublicEnabled', 'bybitRobotsPublicEnabled', 'aiScannerUrl',
-      'metaTitle', 'metaDescription',
+      'metaTitle', 'metaDescription', 'metaKeywords', 'googleSiteVerification', 'bingSiteVerification',
     ];
 
     const updates = {};

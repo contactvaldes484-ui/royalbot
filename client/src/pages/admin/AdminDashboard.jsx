@@ -2876,7 +2876,7 @@ export function AdminSettings() {
     whatsappLink: '', telegramLink: '', twitterLink: '', facebookLink: '',
     instagramLink: '', youtubeLink: '',
     brokerSignupUrl: '',
-    metaTitle: '', metaDescription: '',
+    metaTitle: '', metaDescription: '', metaKeywords: '', googleSiteVerification: '', bingSiteVerification: '',
     usdtTronAddress: '',
     trongridApiKey: '',
     binancePayId: '',
@@ -2944,6 +2944,9 @@ export function AdminSettings() {
             brokerSignupUrl: s.brokerSignupUrl || '',
             metaTitle: s.metaTitle || '',
             metaDescription: s.metaDescription || '',
+            metaKeywords: s.metaKeywords || '',
+            googleSiteVerification: s.googleSiteVerification || '',
+            bingSiteVerification: s.bingSiteVerification || '',
             usdtTronAddress: s.usdtTronAddress || '',
             trongridApiKey: s.trongridApiKey || '',
             binancePayId: s.binancePayId || '',
@@ -3323,7 +3326,36 @@ export function AdminSettings() {
                 <textarea value={form.metaDescription} onChange={e => update('metaDescription', e.target.value)}
                   rows={3} className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                   placeholder="Plateforme de robots de trading automatisÃ©s..." />
-                <p className="text-[10px] text-muted-foreground mt-1">{(form.metaDescription || '').length}/160 caractÃ¨res recommandÃ©s</p>
+                <p className="text-[10px] text-muted-foreground mt-1">{(form.metaDescription || '').length}/160 caractères recommandés</p>
+              </div>
+
+              <div>
+                <label className="text-sm font-medium mb-1.5 block">Mots-clés Google (Meta Keywords)</label>
+                <Input value={form.metaKeywords} onChange={e => update('metaKeywords', e.target.value)}
+                  placeholder="RoyalBot, robot trading Deriv, robot forex MT4 MT5, Binance, Bybit..." />
+              </div>
+
+              <div className="pt-3 border-t space-y-3">
+                <div>
+                  <label className="text-sm font-medium mb-1 block">Google Search Console — Balise de vérification</label>
+                  <Input value={form.googleSiteVerification} onChange={e => update('googleSiteVerification', e.target.value)}
+                    placeholder="Collez le code ou la balise <meta name=&quot;google-site-verification&quot; ...>" className="font-mono text-xs" />
+                  <p className="text-[10px] text-muted-foreground mt-1">
+                    Dans Google Search Console → Méthode « Balise HTML », copiez-collez le code ici puis cliquez sur Sauvegarder.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="text-sm font-medium mb-1 block">Bing Webmaster Tools — Code de vérification (optionnel)</label>
+                  <Input value={form.bingSiteVerification} onChange={e => update('bingSiteVerification', e.target.value)}
+                    placeholder="Code msvalidate.01" className="font-mono text-xs" />
+                </div>
+
+                <div className="p-3 rounded-xl bg-muted/30 border text-xs space-y-1">
+                  <p className="font-semibold">Fichiers SEO actifs automatiquement :</p>
+                  <p className="text-muted-foreground">• Sitemap dynamique : <code className="text-violet-400">{window.location.origin}/sitemap.xml</code></p>
+                  <p className="text-muted-foreground">• Robots.txt : <code className="text-violet-400">{window.location.origin}/robots.txt</code></p>
+                </div>
               </div>
             </CardContent>
           </Card>

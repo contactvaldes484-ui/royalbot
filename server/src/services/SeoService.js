@@ -206,8 +206,22 @@ async function resolveRouteMeta(reqPath, siteUrl) {
   const cleanPath = (reqPath || '/').split('?')[0].replace(/\/+$/, '') || '/';
   const isPrivate = cleanPath.startsWith('/dashboard') || cleanPath.startsWith('/admin') || cleanPath.startsWith('/deriv/callback');
 
-  let meta = ROUTE_META_MAP[cleanPath] || null;
-  let image = `${base}/icons/icon-512.png`;
+  let settings = {};
+  try {
+    const fallbackStore = require('./RuntimeFallbackStore');
+    settings = (await fallbackStore.getSettings()) || {};
+  } catch (_) {}
+
+  let meta = ROUTE_META_MAP[cleanPath] ? { ...ROUTE_META_MAP[cleanPath] } : null;
+  if (cleanPath === '/' && settings) {
+    if (settings.metaTitle && String(settings.metaTitle).trim()) {
+      meta.title = String(settings.metaTitle).trim();
+    }
+    if (settings.metaDescription && String(settings.metaDescription).trim()) {
+      meta.description = String(settings.metaDescription).trim();
+    }
+  }
+  let image = `${base}/api/brand/logo`;
 
   if (!meta && mongoose.connection.readyState === 1) {
     const shopMatch = cleanPath.match(/^\/shop\/robots\/([^/]+)$/);
@@ -259,8 +273,11 @@ async function resolveRouteMeta(reqPath, siteUrl) {
   return {
     title: resolved.title,
     description: resolved.description,
+    keywords: String(settings?.metaKeywords || '').trim(),
     canonical: `${base}${canonicalPath}`,
     image,
+    googleSiteVerification: String(settings?.googleSiteVerification || '').trim(),
+    bingSiteVerification: String(settings?.bingSiteVerification || '').trim(),
     robots: isPrivate
       ? 'noindex, nofollow'
       : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
@@ -275,7 +292,7 @@ function injectHtmlMeta(html, meta) {
   const safeImage = escapeHtmlAttr(meta.image);
   const safeRobots = escapeHtmlAttr(meta.robots);
 
-  return html
+  let out = html
     .replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`)
     .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${safeDesc}" />`)
     .replace(/<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i, `<meta name="robots" content="${safeRobots}" />`)
@@ -288,6 +305,28 @@ function injectHtmlMeta(html, meta) {
     .replace(/<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:title" content="${safeTitle}" />`)
     .replace(/<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:description" content="${safeDesc}" />`)
     .replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:image" content="${safeImage}" />`);
+
+  if (meta.keywords) {
+    out = out.replace(/<meta\s+name="keywords"\s+content="[^"]*"\s*\/?>/i, `<meta name="keywords" content="${escapeHtmlAttr(meta.keywords)}" />`);
+  }
+
+  const verificationTags = [];
+  if (meta.googleSiteVerification) {
+    // Support pasting either the raw token OR the full <meta name="google-site-verification" content="..."> snippet
+    const gMatch = meta.googleSiteVerification.match(/content=["']([^"']+)["']/i);
+    const gCode = gMatch ? gMatch[1] : meta.googleSiteVerification;
+    verificationTags.push(`    <meta name="google-site-verification" content="${escapeHtmlAttr(gCode)}" />`);
+  }
+  if (meta.bingSiteVerification) {
+    const bMatch = meta.bingSiteVerification.match(/content=["']([^"']+)["']/i);
+    const bCode = bMatch ? bMatch[1] : meta.bingSiteVerification;
+    verificationTags.push(`    <meta name="msvalidate.01" content="${escapeHtmlAttr(bCode)}" />`);
+  }
+  if (verificationTags.length > 0) {
+    out = out.replace(/<\/head>/i, `${verificationTags.join('\n')}\n  </head>`);
+  }
+
+  return out;
 }
 
 module.exports = {
