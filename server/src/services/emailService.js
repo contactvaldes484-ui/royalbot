@@ -375,6 +375,105 @@ class EmailService {
       return { success: false, delivered: false, error: err.message };
     }
   }
+
+  /**
+   * Envoie un e-mail direct personnalisé depuis le Dashboard Administrateur à un utilisateur inscrit
+   */
+  async sendAdminDirectEmail({ toEmail, toName = '', userId = null, subject, message, ctaLabel = '', ctaUrl = '' }) {
+    if (!toEmail || !String(toEmail).includes('@')) {
+      return { success: false, delivered: false, error: 'Adresse email destinataire invalide.' };
+    }
+    if (!subject || !message) {
+      return { success: false, delivered: false, error: 'Objet et message requis.' };
+    }
+
+    const recipientEmail = String(toEmail).toLowerCase().trim();
+    const esc = (val) => String(val || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+    const safeBodyHtml = esc(message).replace(/\r?\n/g, '<br />');
+    let platformName = 'RoyalBot';
+    try {
+      const s = await PlatformSettings.findOne({ key: 'main' }).select('platformName').lean();
+      if (s?.platformName) platformName = s.platformName;
+    } catch (_) {}
+
+    const transporter = await this.getTransporter();
+    if (!transporter) {
+      return { success: false, delivered: false, reason: 'SMTP_NOT_CONFIGURED', error: 'Serveur SMTP non configuré.' };
+    }
+
+    const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>${esc(subject)}</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #0b0f19; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #e2e8f0;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #0b0f19; padding: 30px 10px;">
+    <tr>
+      <td align="center">
+        <table width="600" cellpadding="0" cellspacing="0" style="background-color: #121827; border: 1px solid #2d3748; border-radius: 16px; overflow: hidden;">
+          <tr>
+            <td style="background: linear-gradient(135deg, #6d28d9, #4f46e5); padding: 24px 28px; text-align: center;">
+              <h1 style="margin: 0; font-size: 20px; font-weight: 800; color: #ffffff;">${esc(platformName)}</h1>
+              <p style="margin: 6px 0 0 0; color: #e9d5ff; font-size: 13px;">${esc(subject)}</p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 28px;">
+              ${toName ? `<p style="margin: 0 0 14px 0; font-size: 15px;">Bonjour <strong>${esc(toName)}</strong>,</p>` : ''}
+              <div style="font-size: 14px; color: #cbd5e1; line-height: 1.7;">
+                ${safeBodyHtml}
+              </div>
+              ${ctaLabel && ctaUrl && /^https?:\/\//i.test(ctaUrl) ? `
+              <div style="text-align: center; margin: 26px 0 10px 0;">
+                <a href="${esc(ctaUrl)}" style="background: linear-gradient(135deg, #7c3aed, #4f46e5); color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 10px; font-weight: 700; font-size: 14px; display: inline-block;">
+                  ${esc(ctaLabel)}
+                </a>
+              </div>` : ''}
+              <hr style="border: none; border-top: 1px solid #1e293b; margin: 24px 0 14px 0;" />
+              <p style="margin: 0; font-size: 11px; color: #64748b; text-align: center;">
+                Cet email vous a été envoyé par l'équipe ${esc(platformName)} (${esc(recipientEmail)}).
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+    try {
+      const info = await transporter.sendMail({
+        from: process.env.SMTP_FROM || `"${platformName}" <noreply@royal-bot.online>`,
+        to: recipientEmail,
+        subject: String(subject).trim(),
+        html,
+      });
+
+      if (userId) {
+        await Notification.create({
+          user: userId,
+          type: 'system',
+          title: `✉️ ${String(subject).trim()}`,
+          message: String(message).slice(0, 300),
+          link: '/dashboard',
+          channels: ['inapp', 'email'],
+        }).catch(() => {});
+      }
+
+      return { success: true, delivered: true, messageId: info.messageId };
+    } catch (err) {
+      console.error(`[emailService] Erreur envoi email admin à ${recipientEmail}:`, err.message);
+      return { success: false, delivered: false, error: err.message };
+    }
+  }
 }
 
 module.exports = new EmailService();

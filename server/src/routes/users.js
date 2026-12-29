@@ -1,6 +1,8 @@
 const express = require('express');
 const User = require('../models/User');
 const { authenticate } = require('../middleware/auth');
+const { getClientIp } = require('../middleware/security');
+const presenceService = require('../services/PresenceService');
 
 const router = express.Router();
 
@@ -77,6 +79,40 @@ router.post('/toggle-demo', authenticate, async (req, res) => {
     }
     await user.save();
     res.json({ isDemoMode: user.isDemoMode, demoBalance: user.demoBalance });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Track user page/feature navigation & update live online presence
+router.post('/activity/track', authenticate, async (req, res) => {
+  try {
+    const { path = '/dashboard', feature } = req.body || {};
+    await presenceService.recordActivity(req.user, {
+      path,
+      feature,
+      ip: getClientIp(req),
+      userAgent: req.headers['user-agent'] || '',
+      isHeartbeat: false,
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Keep online presence alive without creating duplicate page_view logs
+router.post('/activity/heartbeat', authenticate, async (req, res) => {
+  try {
+    const { path = '/dashboard', feature } = req.body || {};
+    await presenceService.recordActivity(req.user, {
+      path,
+      feature,
+      ip: getClientIp(req),
+      userAgent: req.headers['user-agent'] || '',
+      isHeartbeat: true,
+    });
+    res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

@@ -42,6 +42,7 @@ export function AdminLayout() {
   const menuItems = [
     { icon: LayoutDashboard, label: 'Vue d\'ensemble', href: '/admin', badge: null },
     { icon: Users,           label: 'Utilisateurs',    href: '/admin/users', badge: null },
+    { icon: Activity,        label: 'Analytique, En ligne & E-mails', href: '/admin/analytics', badge: 'Live' },
     { icon: Zap,              label: 'Robots Deriv SmartTrader', href: '/admin/deriv', badge: 'Dédié' },
     { icon: Sparkles,         label: 'Bot Builder (Deriv Studio)', href: '/admin/deriv?tab=builder', badge: 'Studio' },
     { icon: Bitcoin,          label: 'Robots Binance & Bybit', href: '/admin/binance', badge: 'Gérer' },
@@ -779,7 +780,19 @@ export function AdminUsers() {
                           <span className="font-medium">{u.firstName} {u.lastName}</span>
                         </div>
                       </td>
-                      <td className="p-3 text-muted-foreground">{u.email}</td>
+                      <td className="p-3 text-muted-foreground">
+                        <div className="flex items-center gap-2">
+                          <span>{u.email}</span>
+                          <Link
+                            to={`/admin/analytics?tab=email&email=${encodeURIComponent(u.email || '')}&userId=${encodeURIComponent(u._id || '')}`}
+                            title={`Envoyer un email à ${u.email}`}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-500/15 hover:bg-blue-500/25 text-blue-400 text-[10px] font-semibold transition"
+                          >
+                            <Send className="h-3 w-3" />
+                            Email
+                          </Link>
+                        </div>
+                      </td>
                       <td className="p-3 text-center">
                         <div className="flex flex-col items-center gap-1">
                           <Badge variant={u.subscription?.isActive && u.subscription?.plan !== 'free' ? 'success' : 'secondary'} className="text-xs capitalize">

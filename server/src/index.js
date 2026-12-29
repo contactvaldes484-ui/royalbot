@@ -54,6 +54,7 @@ const webhookRoutes = require('./routes/webhooks');
 const robotEngine = require('./services/RobotEngine');
 const derivEngine = require('./services/DerivRobotEngine');
 const binanceUserStream = require('./services/BinanceUserDataStream');
+const presenceService = require('./services/PresenceService');
 
 const { authenticateWS } = require('./middleware/auth');
 
@@ -78,6 +79,9 @@ const limiter = rateLimit({
            p.startsWith('/deriv/trades') ||
            p.startsWith('/deriv/accounts') ||
            p.startsWith('/users/stats') ||
+           p.startsWith('/users/activity') ||
+           p.startsWith('/admin/online-users') ||
+           p.startsWith('/admin/user-analytics') ||
            p.startsWith('/settings');
   }
 });
@@ -366,7 +370,14 @@ wss.on('connection', async (ws, req) => {
     ws.userRole = user.role || 'user';
     ws.isAlive = true;
 
-    ws.on('pong', () => { ws.isAlive = true; });
+    presenceService.markWsConnected(user, req);
+    ws.on('close', () => {
+      presenceService.markWsDisconnected(ws.userId);
+    });
+    ws.on('pong', () => {
+      ws.isAlive = true;
+      presenceService.recordActivity(user, { isHeartbeat: true }).catch(() => {});
+    });
     ws.on('message', (data) => {
       try {
         const msg = JSON.parse(data);

@@ -1129,4 +1129,142 @@ router.post('/wallet/withdraw', async (req, res) => {
   }
 });
 
+// ─── Utilisateurs en ligne (Temps réel) ──────────────────────────────────────
+router.get('/online-users', async (req, res) => {
+  try {
+    const presenceService = require('../services/PresenceService');
+    const onlineUsers = presenceService.getOnlineUsers();
+    res.json({
+      count: onlineUsers.length,
+      onlineUsers,
+      serverTime: new Date().toISOString(),
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── Analytique quotidienne des fonctionnalités parcourues par utilisateur ───
+router.get('/user-analytics', async (req, res) => {
+  try {
+    const presenceService = require('../services/PresenceService');
+    const { date, search, feature } = req.query || {};
+    const data = await presenceService.getDailyAnalytics({ date, search, feature });
+    res.json(data);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── Statut SMTP pour l'envoi d'e-mails directs depuis l'Admin ───────────────
+router.get('/emails/status', async (req, res) => {
+  try {
+    const emailService = require('../services/emailService');
+    const transporter = await emailService.getTransporter();
+    res.json({
+      smtpConfigured: Boolean(transporter),
+      from: process.env.SMTP_FROM || 'noreply@royal-bot.online',
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── Envoi d'e-mails directs aux utilisateurs inscrits (1, sélection ou tous) ─
+router.post('/emails/send', async (req, res) => {
+  try {
+    const emailService = require('../services/emailService');
+    const { mode = 'single', userId, userIds = [], email, plan = 'all', subject, message, ctaLabel = '', ctaUrl = '' } = req.body || {};
+
+    if (!subject || !String(subject).trim() || !message || !String(message).trim()) {
+      return res.status(400).json({ error: 'Objet et message requis.' });
+    }
+
+    const transporter = await emailService.getTransporter();
+    if (!transporter) {
+      return res.status(503).json({
+        error: "Le serveur SMTP n'est pas configuré sur l'hébergement (SMTP_HOST, SMTP_USER, SMTP_PASS). Configurez vos identifiants SMTP dans cPanel → Setup Node.js App puis redémarrez.",
+        code: 'SMTP_NOT_CONFIGURED',
+      });
+    }
+
+    let recipients = [];
+    if (mode === 'all') {
+      const q = {};
+      if (plan && plan !== 'all') q['subscription.plan'] = plan;
+      const allUsers = await User.find(q).select('_id firstName lastName email').limit(1000).lean();
+      recipients = allUsers.map(u => ({
+        userId: u._id,
+        email: u.email,
+        name: `${u.firstName || ''} ${u.lastName || ''}`.trim(),
+      }));
+    } else if (mode === 'selected' && Array.isArray(userIds) && userIds.length > 0) {
+      const selectedUsers = await User.find({ _id: { $in: userIds } }).select('_id firstName lastName email').lean();
+      recipients = selectedUsers.map(u => ({
+        userId: u._id,
+        email: u.email,
+        name: `${u.firstName || ''} ${u.lastName || ''}`.trim(),
+      }));
+    } else if (userId) {
+      const u = await User.findById(userId).select('_id firstName lastName email').lean();
+      if (!u) return res.status(404).json({ error: 'Utilisateur introuvable.' });
+      recipients = [{ userId: u._id, email: u.email, name: `${u.firstName || ''} ${u.lastName || ''}`.trim() }];
+    } else if (email) {
+      const cleanEmail = String(email).toLowerCase().trim();
+      const u = await User.findOne({ email: cleanEmail }).select('_id firstName lastName email').lean().catch(() => null);
+      recipients = [{
+        userId: u?._id || null,
+        email: cleanEmail,
+        name: u ? `${u.firstName || ''} ${u.lastName || ''}`.trim() : '',
+      }];
+    }
+
+    // Dédupliquer et filtrer les adresses invalides
+    const uniqueMap = new Map();
+    for (const r of recipients) {
+      const addr = String(r.email || '').toLowerCase().trim();
+      if (addr && addr.includes('@') && !uniqueMap.has(addr)) {
+        uniqueMap.set(addr, { ...r, email: addr });
+      }
+    }
+    const finalRecipients = Array.from(uniqueMap.values());
+    if (finalRecipients.length === 0) {
+      return res.status(400).json({ error: 'Aucun destinataire avec adresse email valide sélectionné.' });
+    }
+
+    let sent = 0;
+    let failed = 0;
+    const errors = [];
+
+    for (const rec of finalRecipients) {
+      const r = await emailService.sendAdminDirectEmail({
+        toEmail: rec.email,
+        toName: rec.name,
+        userId: rec.userId,
+        subject: String(subject).trim(),
+        message: String(message).trim(),
+        ctaLabel: String(ctaLabel || '').trim(),
+        ctaUrl: String(ctaUrl || '').trim(),
+      });
+      if (r.delivered) {
+        sent += 1;
+      } else {
+        failed += 1;
+        errors.push({ email: rec.email, error: r.error || r.reason || 'Échec envoi' });
+      }
+    }
+
+    res.json({
+      success: sent > 0,
+      total: finalRecipients.length,
+      sent,
+      failed,
+      errors: errors.slice(0, 10),
+      message: `${sent} email(s) envoyé(s) sur ${finalRecipients.length}${failed > 0 ? ` (${failed} échec(s))` : ''}.`,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 module.exports = router;

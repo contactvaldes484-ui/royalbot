@@ -106,6 +106,8 @@ export const userAPI = {
   updateProfile: (data) => api.put('/users/profile', data),
   getStats: () => api.get('/users/stats'),
   toggleDemo: () => api.post('/users/toggle-demo'),
+  trackActivity: (data) => api.post('/users/activity/track', data),
+  heartbeat: (data) => api.post('/users/activity/heartbeat', data),
 }
 
 // Bots
@@ -236,6 +238,10 @@ export const adminAPI = {
   getWithdrawals: (params) => api.get('/admin/withdrawals', { params }),
   processWithdrawal: (id, data) => api.put(`/admin/withdrawals/${id}`, data),
   sendNotification: (data) => api.post('/admin/notifications', data),
+  getOnlineUsers: () => api.get('/admin/online-users'),
+  getUserAnalytics: (params) => api.get('/admin/user-analytics', { params }),
+  getEmailStatus: () => api.get('/admin/emails/status'),
+  sendAdminEmails: (data) => api.post('/admin/emails/send', data),
   getRevenue: (params) => api.get('/admin/revenue', { params }),
   getWallet: () => api.get('/admin/wallet'),
   withdrawWallet: (data) => api.post('/admin/wallet/withdraw', data),

@@ -56,6 +56,7 @@ const AdminForexAI = lazy(() => import('./pages/admin/AdminForexAI'))
 const AdminBinance = lazy(() => import('./pages/admin/AdminBinance'))
 const AdminDeriv = lazy(() => import('./pages/admin/AdminDeriv'))
 const AdminForexRobots = lazy(() => import('./pages/admin/AdminForexRobots'))
+const AdminUserAnalytics = lazy(() => import('./pages/admin/AdminUserAnalytics'))
 
 // Admin sub-pages loaded from same chunk
 const adminPage = (name) => lazy(() =>
@@ -225,6 +226,7 @@ export default function App() {
         <Route path="/admin" element={<Suspense fallback={<LoadingFallback />}><AdminLayout /></Suspense>}>
           <Route index element={<AdminOverview />} />
           <Route path="users" element={<AdminUsers />} />
+          <Route path="analytics" element={<AdminUserAnalytics />} />
           <Route path="bots" element={<AdminBots />} />
           <Route path="plans" element={<AdminPlans />} />
           <Route path="withdrawals" element={<AdminWithdrawals />} />

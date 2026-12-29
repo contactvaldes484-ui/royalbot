@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, Suspense } from 'react'
 import { Link, useLocation, useNavigate, Outlet, Navigate } from 'react-router-dom'
 import useStore from '../../store/useStore'
+import { userAPI } from '../../lib/api'
 import { BinanceLogo } from '../binance/BinanceKit'
 import PWAInstallBanner from '../PWAInstallBanner'
 import BackButton from '../ui/BackButton'
@@ -28,6 +29,30 @@ export default function DashboardLayout() {
       sessionStorage.removeItem('royalbot_logged_out')
     }
   }, [isAuthenticated])
+
+  // Suivi automatique des fonctionnalités parcourues + présence en ligne temps réel
+  useEffect(() => {
+    if (!isAuthenticated) return
+    const currentPath = `${location.pathname}${location.search || ''}`
+    userAPI.trackActivity({ path: currentPath }).catch(() => {})
+
+    const hbTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        userAPI.heartbeat({ path: currentPath }).catch(() => {})
+      }
+    }, 45000)
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        userAPI.heartbeat({ path: currentPath }).catch(() => {})
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearInterval(hbTimer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [isAuthenticated, location.pathname, location.search])
 
   const handleLogout = () => {
     loggedOutRef.current = true
