@@ -2988,11 +2988,23 @@ export function AdminSettings() {
     const file = e.target.files?.[0]
     if (!file) return
     if (file.size > 2 * 1024 * 1024) {
-      setMessage({ type: 'error', text: 'Le logo ne doit pas dÃ©passer 2 Mo.' })
+      setMessage({ type: 'error', text: 'Le logo ne doit pas dépasser 2 Mo.' })
       return
     }
     const reader = new FileReader()
-    reader.onload = () => setForm({ ...form, logoUrl: reader.result })
+    reader.onload = () => setForm(prev => ({ ...prev, logoUrl: reader.result }))
+    reader.readAsDataURL(file)
+  }
+
+  const handleFaviconUpload = (e) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (file.size > 1 * 1024 * 1024) {
+      setMessage({ type: 'error', text: 'Le favicon ne doit pas dépasser 1 Mo.' })
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => setForm(prev => ({ ...prev, faviconUrl: reader.result }))
     reader.readAsDataURL(file)
   }
 
@@ -3119,6 +3131,42 @@ export function AdminSettings() {
                 <label className="text-sm font-medium mb-1.5 block">Ou URL du logo</label>
                 <Input value={form.logoUrl} onChange={e => update('logoUrl', e.target.value)}
                   placeholder="https://example.com/logo.png" />
+              </div>
+
+              {/* Favicon (icône navigateur — utilise le logo de la plateforme par défaut) */}
+              <div className="pt-4 border-t space-y-3">
+                <h3 className="font-bold flex items-center gap-2">
+                  <Globe className="h-4 w-4 text-violet-500" /> Favicon (Icône de l&apos;onglet navigateur)
+                </h3>
+                <p className="text-[11px] text-muted-foreground">
+                  Si laissé vide, le <strong>logo de la plateforme</strong> est automatiquement utilisé comme favicon et icône d&apos;application PWA.
+                </p>
+                <div className="flex items-center gap-4">
+                  <div className="w-14 h-14 rounded-xl border-2 border-dashed border-border flex items-center justify-center overflow-hidden bg-muted/30 shrink-0">
+                    {(form.faviconUrl || form.logoUrl) ? (
+                      <img src={form.faviconUrl || form.logoUrl} alt="Favicon" className="w-full h-full object-cover rounded-lg" />
+                    ) : (
+                      <Globe className="h-6 w-6 text-muted-foreground/30" />
+                    )}
+                  </div>
+                  <div className="flex-1 space-y-2">
+                    <label className="cursor-pointer inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border bg-muted/30 hover:bg-muted/50 text-xs font-medium transition-all">
+                      <Upload className="h-3.5 w-3.5" />
+                      Charger un favicon personnalisé
+                      <input type="file" accept="image/*,.ico" onChange={handleFaviconUpload} className="hidden" />
+                    </label>
+                    {form.faviconUrl && (
+                      <button type="button" onClick={() => update('faviconUrl', '')} className="text-xs text-violet-400 hover:underline block">
+                        Utiliser le logo de la plateforme comme favicon
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div>
+                  <label className="text-xs font-medium mb-1 block">Ou URL du favicon (optionnel)</label>
+                  <Input value={form.faviconUrl} onChange={e => update('faviconUrl', e.target.value)}
+                    placeholder="Laisser vide pour utiliser le logo de la plateforme" />
+                </div>
               </div>
 
               <h3 className="font-bold flex items-center gap-2 pt-4 border-t"><Zap className="h-4 w-4 text-violet-500" /> Couleurs</h3>

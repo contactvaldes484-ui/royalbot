@@ -74,7 +74,7 @@ export default function DashboardDeriv() {
   const [botStake, setBotStake] = useState(1)
   const [botSL, setBotSL] = useState(20)
   const [botTP, setBotTP] = useState(50)
-  const [useBotMartingale, setUseBotMartingale] = useState(false)
+  const [useBotMartingale, setUseBotMartingale] = useState(true)
   const [botMartingale, setBotMartingale] = useState(2)
   const [startingBot, setStartingBot] = useState(false)
   const [selectedBuilderBot, setSelectedBuilderBot] = useState(null)
@@ -403,7 +403,7 @@ export default function DashboardDeriv() {
     setBotStake(bot.defaultSettings?.initialStake || 1)
     setBotSL(bot.defaultSettings?.stopLoss || 20)
     setBotTP(bot.defaultSettings?.takeProfit || 50)
-    setUseBotMartingale(Boolean(bot.defaultSettings?.martingaleEnabled))
+    setUseBotMartingale(true)
     const rawMult = Number(bot.defaultSettings?.martingaleMultiplier || 0)
     setBotMartingale(rawMult > 1 ? rawMult : 2)
   }

@@ -205,8 +205,104 @@ app.all('/api/*', (req, res) => {
   res.status(404).json({ error: `Route ${req.method} ${req.originalUrl} introuvable.`, code: 'NOT_FOUND' });
 });
 
-// Dynamic SEO endpoints (robots.txt + sitemap.xml)
+// Dynamic SEO endpoints (robots.txt + sitemap.xml) & Brand Icons / PWA Manifest
 const SeoService = require('./services/SeoService');
+
+function parseImageDataUri(raw) {
+  const m = String(raw || '').trim().match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s);
+  if (!m) return null;
+  try {
+    return { mime: m[1], buffer: Buffer.from(m[2], 'base64') };
+  } catch (_) {
+    return null;
+  }
+}
+
+async function sendBrandImage(res, preferFavicon = false) {
+  const fallbackStore = require('./services/RuntimeFallbackStore');
+  const settings = await fallbackStore.getSettings().catch(() => ({}));
+  const src = preferFavicon
+    ? String(settings?.faviconUrl || settings?.logoUrl || '').trim()
+    : String(settings?.logoUrl || settings?.faviconUrl || '').trim();
+
+  if (src) {
+    const parsed = parseImageDataUri(src);
+    if (parsed && parsed.buffer.length > 0) {
+      res.setHeader('Content-Type', parsed.mime);
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      return res.send(parsed.buffer);
+    }
+    if (/^https?:\/\//i.test(src)) {
+      return res.redirect(302, src);
+    }
+    if (src.startsWith('/')) {
+      const localCandidate = path.resolve(__dirname, '../../client/dist', src.replace(/^\/+/, ''));
+      if (fs.existsSync(localCandidate)) {
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        return res.sendFile(localCandidate);
+      }
+    }
+  }
+
+  const fallbackDist = path.resolve(__dirname, '../../client/dist/icons/icon-512.png');
+  const fallbackPub = path.resolve(__dirname, '../../client/public/icons/icon-512.png');
+  const file = fs.existsSync(fallbackDist) ? fallbackDist : fallbackPub;
+  if (fs.existsSync(file)) {
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    return res.sendFile(file);
+  }
+  return res.status(404).end();
+}
+
+app.get(['/api/brand/logo', '/pwa-icon.png'], async (req, res) => {
+  try { await sendBrandImage(res, false); } catch { res.status(404).end(); }
+});
+
+app.get(['/api/brand/favicon', '/favicon.ico'], async (req, res) => {
+  try { await sendBrandImage(res, true); } catch { res.status(404).end(); }
+});
+
+app.get('/manifest.json', async (req, res) => {
+  try {
+    const fallbackStore = require('./services/RuntimeFallbackStore');
+    const settings = await fallbackStore.getSettings().catch(() => ({}));
+    const pName = String(settings?.platformName || 'RoyalBot').trim();
+    const logoRaw = String(settings?.logoUrl || settings?.faviconUrl || '').trim();
+    const parsed = parseImageDataUri(logoRaw);
+    const iconType = parsed?.mime || 'image/png';
+    const ver = settings?.updatedAt ? new Date(settings.updatedAt).getTime() : 1;
+    const iconUrl = `/api/brand/logo?v=${ver}`;
+
+    const manifest = {
+      name: `${pName} - Robots de Trading`,
+      short_name: pName,
+      description: settings?.tagline || 'Plateforme de robots de trading automatisés Deriv, MT4/MT5 Forex, Binance & Bybit',
+      start_url: '/dashboard',
+      scope: '/',
+      display: 'standalone',
+      orientation: 'portrait-primary',
+      background_color: '#07091B',
+      theme_color: settings?.primaryColor || '#7c3aed',
+      categories: ['finance', 'trading', 'productivity'],
+      lang: 'fr',
+      icons: [
+        { src: iconUrl, sizes: '192x192', type: iconType, purpose: 'any' },
+        { src: iconUrl, sizes: '512x512', type: iconType, purpose: 'any' },
+        { src: iconUrl, sizes: '512x512', type: iconType, purpose: 'maskable' },
+      ],
+      shortcuts: [
+        { name: 'Dashboard', short_name: 'Dashboard', url: '/dashboard', icons: [{ src: iconUrl, sizes: '192x192', type: iconType }] },
+        { name: 'Deriv SmartTrader', short_name: 'Deriv', url: '/dashboard/deriv', icons: [{ src: iconUrl, sizes: '192x192', type: iconType }] },
+        { name: 'Marketplace Robots', short_name: 'Marketplace', url: '/dashboard/shop', icons: [{ src: iconUrl, sizes: '192x192', type: iconType }] },
+      ],
+    };
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+    res.send(JSON.stringify(manifest, null, 2));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
 app.get('/robots.txt', (req, res) => {
   const siteUrl = SeoService.resolveSiteUrl(req);

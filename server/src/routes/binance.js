@@ -14,16 +14,30 @@ const perf = require('../services/PerformanceService');
 const execService = require('../services/TradeExecutionService');
 const planCache = require('../services/planCache');
 const cryptoCatalog = require('../services/CryptoRobotCatalogService');
+const fallbackStore = require('../services/RuntimeFallbackStore');
 const { ROBOT_CATALOG, ROBOT_MIN_PLAN } = require('../config/binanceRobots');
+
+function isUserAdminOrOwner(user) {
+  const email = String(user?.email || '').toLowerCase().trim();
+  return email === 'valdeslando15@gmail.com' || isAdmin(user?.role);
+}
 
 // ── Quota dédié Binance (mêmes limites de plan, comptage Binance) ──
 async function enforceBinanceAccountQuota(req, res, next) {
   try {
-    if (isAdmin(req.user.role)) return next();
+    if (isUserAdminOrOwner(req.user)) return next();
+    // Les comptes Testnet sont toujours gratuits et illimités pour permettre les tests
+    if (req.body?.isTestnet === true || req.body?.isTestnet === 'true') return next();
+
+    const settings = await fallbackStore.getSettings().catch(() => ({}));
+    if (settings?.allRobotsFree) return next();
+
     const plan = getUserPlan(req.user);
-    const limit = plan.limits?.maxBinanceAccounts ?? plan.limits?.maxMT5Accounts ?? 0;
-    if (limit === -1) return next();
-    const count = await BinanceAccount.countDocuments({ user: req.user._id });
+    const rawLimit = plan.limits?.maxBinanceAccounts ?? plan.limits?.maxMT5Accounts;
+    if (rawLimit === -1) return next();
+    // Empêcher un quota 0/0 qui bloque totalement la connexion
+    const limit = Math.max(Number(rawLimit || 0), settings?.binanceRobotsPublicEnabled ? 5 : 2);
+    const count = await BinanceAccount.countDocuments({ user: req.user._id, isTestnet: { $ne: true } });
     if (count >= limit) return res.status(403).json({ error: `Limite atteinte (${count}/${limit} comptes). Passez à un plan supérieur.`, upgradeUrl: '/pricing' });
     next();
   } catch (err) { res.status(500).json({ error: err.message }); }
@@ -31,10 +45,19 @@ async function enforceBinanceAccountQuota(req, res, next) {
 
 async function enforceBinanceRobotQuota(req, res, next) {
   try {
-    if (isAdmin(req.user.role)) return next();
+    if (isUserAdminOrOwner(req.user)) return next();
+    const settings = await fallbackStore.getSettings().catch(() => ({}));
+    if (settings?.allRobotsFree) return next();
+
+    if (req.body?.binanceAccountId) {
+      const targetAcc = await BinanceAccount.findOne({ _id: req.body.binanceAccountId, user: req.user._id }).select('isTestnet').lean().catch(() => null);
+      if (targetAcc?.isTestnet) return next();
+    }
+
     const plan = getUserPlan(req.user);
-    const limit = plan.limits?.maxRobots ?? 0;
-    if (limit === -1) return next();
+    const rawLimit = plan.limits?.maxRobots;
+    if (rawLimit === -1) return next();
+    const limit = Math.max(Number(rawLimit || 0), 3);
     const count = await RobotSession.countDocuments({ user: req.user._id, status: { $in: ['active', 'paused'] } });
     if (count >= limit) return res.status(403).json({ error: `Limite atteinte (${count}/${limit} robots actifs).`, upgradeUrl: '/pricing' });
     next();
@@ -51,11 +74,12 @@ router.get('/accounts', authenticate, async (req, res) => {
 
 router.post('/accounts/connect', authenticate, enforceBinanceAccountQuota, async (req, res) => {
   try {
-    const isOwner = (req.user?.email || '').toLowerCase().trim() === 'valdeslando15@gmail.com';
-    const isAdmin = isOwner || req.user?.role === 'super_admin' || req.user?.role === 'admin';
-    if (!isAdmin) {
+    const isAdminUser = isUserAdminOrOwner(req.user);
+    const isTestnetReq = req.body?.isTestnet === true || req.body?.isTestnet === 'true';
+    const settings = await fallbackStore.getSettings().catch(() => ({}));
+    if (!isAdminUser && !isTestnetReq && !settings?.binanceRobotsPublicEnabled) {
       return res.status(403).json({
-        error: 'La connexion aux comptes Binance et Bybit est temporairement réservée aux administrateurs pour la phase de finalisation des robots. Bientôt disponible pour tous les utilisateurs !'
+        error: 'La connexion aux comptes Binance réels est réservée aux administrateurs tant que les robots Binance ne sont pas activés publiquement. Vous pouvez tester gratuitement en mode Testnet.'
       });
     }
 

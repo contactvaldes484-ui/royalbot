@@ -41,7 +41,7 @@ const botSchema = new mongoose.Schema({
     stopLoss: { type: Number, default: 50 },
     takeProfit: { type: Number, default: 100 },
     maxTradesPerSession: { type: Number, default: 50 },
-    martingaleEnabled: { type: Boolean, default: false },
+    martingaleEnabled: { type: Boolean, default: true },
     martingaleMultiplier: { type: Number, default: 2 },
     martingaleMaxSteps: { type: Number, default: 4 },
     antiLossEnabled: { type: Boolean, default: true },

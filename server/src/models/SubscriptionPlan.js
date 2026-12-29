@@ -33,7 +33,7 @@ const subscriptionPlanSchema = new mongoose.Schema({
   // Limits (null = unlimited)
   limits: {
     maxRobots: { type: Number, default: 0 },           // 0 = none, -1 = unlimited
-    maxBinanceAccounts: { type: Number, default: 0 },  // comptes Binance connectables
+    maxBinanceAccounts: { type: Number, default: 2 },  // comptes Binance connectables
     maxTradesPerDay: { type: Number, default: 0 },     // -1 = unlimited
     maxBacktestsPerMonth: { type: Number, default: 0 },
   },

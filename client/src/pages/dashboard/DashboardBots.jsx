@@ -226,7 +226,7 @@ export default function DashboardBots() {
   const [stake, setStake] = useState(1)
   const [stopLoss, setStopLoss] = useState(20)
   const [takeProfit, setTakeProfit] = useState(50)
-  const [useMartingale, setUseMartingale] = useState(false)
+  const [useMartingale, setUseMartingale] = useState(true)
   const [martingaleMultiplier, setMartingaleMultiplier] = useState(2)
   const [starting, setStarting] = useState(false)
 
@@ -289,8 +289,9 @@ export default function DashboardBots() {
     setStake(bot.defaultSettings?.initialStake || (bot.category === 'deriv' ? 1 : 20))
     setStopLoss(bot.defaultSettings?.stopLoss || 20)
     setTakeProfit(bot.defaultSettings?.takeProfit || 50)
-    setUseMartingale(false)
-    setMartingaleMultiplier(2)
+    setUseMartingale(true)
+    const rawMult = Number(bot.defaultSettings?.martingaleMultiplier || 0)
+    setMartingaleMultiplier(rawMult > 1 ? rawMult : 2)
   }
 
   async function handleConfirmStart() {

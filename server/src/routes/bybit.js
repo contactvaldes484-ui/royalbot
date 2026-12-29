@@ -8,6 +8,7 @@ const RobotSession = require('../models/RobotSession');
 const BybitService = require('../services/BybitService');
 const robotEngine = require('../services/RobotEngine');
 const affiliateVerifier = require('../services/AffiliateVerificationService');
+const fallbackStore = require('../services/RuntimeFallbackStore');
 const { ROBOT_CATALOG } = require('../config/binanceRobots');
 
 // ─── 1. Comptes Bybit ────────────────────────────────────────────────────────
@@ -23,10 +24,12 @@ router.get('/accounts', authenticate, async (req, res) => {
 router.post('/accounts/connect', authenticate, async (req, res) => {
   try {
     const isOwner = (req.user?.email || '').toLowerCase().trim() === 'valdeslando15@gmail.com';
-    const isAdmin = isOwner || req.user?.role === 'super_admin' || req.user?.role === 'admin';
-    if (!isAdmin) {
+    const isAdminUser = isOwner || req.user?.role === 'super_admin' || req.user?.role === 'admin';
+    const isTestnetReq = req.body?.isTestnet === true || req.body?.isTestnet === 'true';
+    const settings = await fallbackStore.getSettings().catch(() => ({}));
+    if (!isAdminUser && !isTestnetReq && !settings?.bybitRobotsPublicEnabled) {
       return res.status(403).json({
-        error: 'La connexion aux comptes Binance et Bybit est temporairement réservée aux administrateurs pour la phase de finalisation des robots. Bientôt disponible pour tous les utilisateurs !'
+        error: 'La connexion aux comptes Bybit réels est réservée aux administrateurs tant que les robots Bybit ne sont pas activés publiquement. Vous pouvez tester gratuitement en mode Testnet.'
       });
     }
 

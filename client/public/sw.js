@@ -1,12 +1,7 @@
-const CACHE_NAME = 'RoyalBot-v3';
+const CACHE_NAME = 'RoyalBot-v4';
 const STATIC_ASSETS = [
   '/',
   '/dashboard',
-  '/dashboard/bots',
-  '/dashboard/mt5',
-  '/manifest.json',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png',
 ];
 
 // ── Install: cache static assets ─────────────────────────────
@@ -31,9 +26,15 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Skip non-GET and API requests
+  // Skip non-GET, API, dynamic manifest and brand icon requests
   if (event.request.method !== 'GET') return;
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws')) return;
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/ws') ||
+    url.pathname === '/manifest.json' ||
+    url.pathname === '/favicon.ico' ||
+    url.pathname === '/pwa-icon.png'
+  ) return;
 
   event.respondWith(
     fetch(event.request)
@@ -55,15 +56,15 @@ self.addEventListener('push', (event) => {
   try {
     data = event.data?.json() || {};
   } catch (_) {
-    data = { title: 'UltimateBot', body: event.data?.text() || '' };
+    data = { title: 'RoyalBot', body: event.data?.text() || '' };
   }
 
   const options = {
     body: data.body || '',
-    icon: data.icon || '/icons/icon-192.png',
-    badge: data.badge || '/icons/badge-72.png',
+    icon: data.icon || '/api/brand/logo',
+    badge: data.badge || '/api/brand/favicon',
     vibrate: [200, 100, 200],
-    tag: data.tag || 'UltimateBot',
+    tag: data.tag || 'RoyalBot',
     data: data.data || {},
     actions: [
       { action: 'open', title: 'Ouvrir' },

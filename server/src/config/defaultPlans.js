@@ -18,7 +18,7 @@ module.exports = [
     trialDays: 7,
     referralEligible: true,
     referralUnlockNote: 'Gratuit à vie en vous inscrivant avec notre lien de parrainage Deriv',
-    limits: { maxRobots: 5, maxBinanceAccounts: 0, maxTradesPerDay: -1, maxBacktestsPerMonth: -1, maxAIAnalysesPerDay: 50 },
+    limits: { maxRobots: 5, maxBinanceAccounts: 2, maxTradesPerDay: -1, maxBacktestsPerMonth: -1, maxAIAnalysesPerDay: 50 },
     features: {
       aiAccess: false, aiAdvanced: false,
       signalsBasic: true, signalsPremium: false,
@@ -50,7 +50,7 @@ module.exports = [
     trialDays: 7,
     referralEligible: true,
     referralUnlockNote: 'Gratuit à vie en vous inscrivant avec notre lien de parrainage Deriv',
-    limits: { maxRobots: -1, maxBinanceAccounts: 0, maxTradesPerDay: -1, maxBacktestsPerMonth: -1, maxAIAnalysesPerDay: -1 },
+    limits: { maxRobots: -1, maxBinanceAccounts: -1, maxTradesPerDay: -1, maxBacktestsPerMonth: -1, maxAIAnalysesPerDay: -1 },
     features: {
       aiAccess: true, aiAdvanced: true,
       signalsBasic: true, signalsPremium: true,

@@ -107,23 +107,37 @@ export default function App() {
     document.documentElement.classList.add('dark')
   }, [theme])
 
-  // Apply dynamic favicon from Admin logoUrl / faviconUrl
+  // Apply dynamic favicon & apple-touch-icon from Admin faviconUrl / logoUrl
   useEffect(() => {
-    const iconSrc = (platformSettings?.faviconUrl || platformSettings?.logoUrl || '').trim()
-    if (!iconSrc) return
-    const selectors = ['link[rel="icon"]', 'link[rel="shortcut icon"]', 'link[rel="apple-touch-icon"]']
-    let updatedAny = false
-    selectors.forEach((sel) => {
-      document.querySelectorAll(sel).forEach((el) => {
-        el.setAttribute('href', iconSrc)
-        updatedAny = true
+    const faviconSrc = (platformSettings?.faviconUrl || platformSettings?.logoUrl || '').trim()
+    const appLogoSrc = (platformSettings?.logoUrl || platformSettings?.faviconUrl || '').trim()
+    if (faviconSrc) {
+      let updatedFavicon = false
+      document.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"]').forEach((el) => {
+        el.removeAttribute('type')
+        el.removeAttribute('sizes')
+        el.setAttribute('href', faviconSrc)
+        updatedFavicon = true
       })
-    })
-    if (!updatedAny) {
-      const link = document.createElement('link')
-      link.rel = 'icon'
-      link.href = iconSrc
-      document.head.appendChild(link)
+      if (!updatedFavicon) {
+        const link = document.createElement('link')
+        link.rel = 'icon'
+        link.href = faviconSrc
+        document.head.appendChild(link)
+      }
+    }
+    if (appLogoSrc) {
+      let updatedApple = false
+      document.querySelectorAll('link[rel="apple-touch-icon"]').forEach((el) => {
+        el.setAttribute('href', appLogoSrc)
+        updatedApple = true
+      })
+      if (!updatedApple) {
+        const link = document.createElement('link')
+        link.rel = 'apple-touch-icon'
+        link.href = appLogoSrc
+        document.head.appendChild(link)
+      }
     }
   }, [platformSettings?.faviconUrl, platformSettings?.logoUrl])
 

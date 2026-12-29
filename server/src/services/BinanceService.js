@@ -151,6 +151,7 @@ class BinanceService {
       try {
         await this.syncTime('futures');
         const f = await this.getFuturesAccount();
+        result.reading = true;
         result.futures = f.canTrade !== false;
         result.futuresUSDT = Number(f.availableBalance || 0);
       } catch (e) { result.errors.push(`futures: ${e.message}`); }
