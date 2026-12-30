@@ -7,7 +7,7 @@ import { forexRobotsAPI } from '../lib/api'
 import {
   TrendingUp, Server, ShieldCheck, Play, Square, RefreshCw, Trash2,
   CreditCard, CheckCircle2, AlertCircle, Lock, Unlock, Clock, Activity,
-  X, FileCode2, Loader2, ExternalLink
+  X, FileCode2, Loader2, ExternalLink, Sliders, Edit3
 } from 'lucide-react'
 
 const FOREX_PAIRS = ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', 'USDCHF', 'EURJPY', 'GBPJPY', 'XAUUSD']
@@ -38,9 +38,14 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
   // Launch modal
   const [launchRobot, setLaunchRobot] = useState(null)
   const [launchCfg, setLaunchCfg] = useState({
-    accountId: '', symbol: 'EURUSD', lotSize: 0.01, maxTradesPerDay: 8, slPips: 18, tpPips: 7,
+    accountId: '', symbol: 'AUTO', lotSize: 0.01, maxTradesPerDay: 3, autoSlTp: true, slPips: 18, tpPips: 7,
   })
   const [starting, setStarting] = useState(false)
+
+  // Live edit SL/TP modals (session settings & open trade SL/TP)
+  const [editSessionModal, setEditSessionModal] = useState(null)
+  const [editTradeModal, setEditTradeModal] = useState(null)
+  const [savingSlTp, setSavingSlTp] = useState(false)
 
   const loadAll = useCallback(async () => {
     try {
@@ -172,9 +177,10 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
         setLaunchRobot(robotToOpenAfter)
         setLaunchCfg({
           accountId: data.account._id,
-          symbol: robotToOpenAfter.defaultPair || 'EURUSD',
+          symbol: 'AUTO',
           lotSize: robotToOpenAfter.defaultLot || 0.01,
-          maxTradesPerDay: robotToOpenAfter.defaultMaxTradesPerDay || 8,
+          maxTradesPerDay: 3,
+          autoSlTp: true,
           slPips: robotToOpenAfter.defaultSlPips || 18,
           tpPips: robotToOpenAfter.defaultTpPips || 7,
         })
@@ -209,9 +215,10 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
     setLaunchRobot(robot)
     setLaunchCfg({
       accountId: accounts[0]._id,
-      symbol: robot.defaultPair || 'EURUSD',
+      symbol: 'AUTO',
       lotSize: robot.defaultLot || 0.01,
-      maxTradesPerDay: robot.defaultMaxTradesPerDay || 8,
+      maxTradesPerDay: 3,
+      autoSlTp: true,
       slPips: robot.defaultSlPips || 18,
       tpPips: robot.defaultTpPips || 7,
     })
@@ -229,6 +236,7 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
         symbol: launchCfg.symbol,
         lotSize: Number(launchCfg.lotSize),
         maxTradesPerDay: Number(launchCfg.maxTradesPerDay),
+        autoSlTp: Boolean(launchCfg.autoSlTp),
         slPips: Number(launchCfg.slPips),
         tpPips: Number(launchCfg.tpPips),
       })
@@ -240,6 +248,50 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
       setMsg({ type: 'error', text: err.response?.data?.error || err.message })
     } finally {
       setStarting(false)
+    }
+  }
+
+  const handleSaveSessionSettings = async (e) => {
+    e.preventDefault()
+    if (!editSessionModal) return
+    setSavingSlTp(true)
+    setMsg(null)
+    try {
+      const { data } = await forexRobotsAPI.updateSessionSettings(editSessionModal.sessionId, {
+        symbol: editSessionModal.symbol,
+        autoSlTp: Boolean(editSessionModal.autoSlTp),
+        slPips: Number(editSessionModal.slPips),
+        tpPips: Number(editSessionModal.tpPips),
+        maxTradesPerDay: Number(editSessionModal.maxTradesPerDay),
+        lotSize: Number(editSessionModal.lotSize),
+      })
+      setMsg({ type: 'success', text: data.message || 'Paramètres SL/TP mis à jour.' })
+      setEditSessionModal(null)
+      await loadAll()
+    } catch (err) {
+      setMsg({ type: 'error', text: err.response?.data?.error || err.message })
+    } finally {
+      setSavingSlTp(false)
+    }
+  }
+
+  const handleSaveTradeSlTp = async (e) => {
+    e.preventDefault()
+    if (!editTradeModal) return
+    setSavingSlTp(true)
+    setMsg(null)
+    try {
+      const { data } = await forexRobotsAPI.updateTradeSlTp(editTradeModal.sessionId, editTradeModal.ticket, {
+        sl: Number(editTradeModal.sl),
+        tp: Number(editTradeModal.tp),
+      })
+      setMsg({ type: 'success', text: data.message || 'SL et TP de la position mis à jour.' })
+      setEditTradeModal(null)
+      await loadAll()
+    } catch (err) {
+      setMsg({ type: 'error', text: err.response?.data?.error || err.message })
+    } finally {
+      setSavingSlTp(false)
     }
   }
 
@@ -551,12 +603,14 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className={`w-2 h-2 rounded-full ${s.status === 'running' ? 'bg-emerald-500 animate-pulse' : 'bg-slate-500'}`} />
                     <span className="font-bold text-xs">{s.robotName}</span>
-                    <Badge variant="outline" className="text-[10px] font-mono">{s.symbol} • M5</Badge>
+                    <Badge variant="outline" className="text-[10px] font-mono">
+                      {s.symbol === 'AUTO' ? '🌐 TOUTES PAIRES (AUTO)' : s.symbol} • M5
+                    </Badge>
                     <Badge className={`text-[10px] ${s.account?.isDemoSimulator ? 'bg-cyan-500/20 text-cyan-300' : 'bg-emerald-500/20 text-emerald-300'}`}>
                       {s.account?.isDemoSimulator ? 'DÉMO LIVE GRATUIT' : 'BROKER MT4/MT5'}
                     </Badge>
                     <span className="text-[11px] font-mono text-muted-foreground">
-                      Lot {s.lotSize} | SL {s.slPips}p | TP {s.tpPips}p | Trades/j: {s.tradesToday}/{s.maxTradesPerDay} | PnL clôturé: <strong className={Number(s.netPnl || 0) >= 0 ? 'text-emerald-400' : 'text-red-400'}>{Number(s.netPnl || 0) >= 0 ? '+' : ''}${Number(s.netPnl || 0).toFixed(2)}</strong>
+                      Lot {s.lotSize} | {s.autoSlTp !== false ? 'SL/TP Auto (ATR)' : `SL ${s.slPips}p | TP ${s.tpPips}p`} | Trades/j: {s.tradesToday}/{s.maxTradesPerDay} | PnL clôturé: <strong className={Number(s.netPnl || 0) >= 0 ? 'text-emerald-400' : 'text-red-400'}>{Number(s.netPnl || 0) >= 0 ? '+' : ''}${Number(s.netPnl || 0).toFixed(2)}</strong>
                       {(s.trades || []).some((t) => t.status === 'open') && (() => {
                         const flt = s.floatingPnl !== undefined && s.floatingPnl !== null
                           ? Number(s.floatingPnl)
@@ -571,9 +625,28 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
                     </span>
                   </div>
                   {s.status === 'running' && (
-                    <Button size="sm" variant="destructive" className="h-7 text-xs" onClick={() => handleStopSession(s._id)}>
-                      <Square className="h-3 w-3 mr-1" /> Stopper
-                    </Button>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/10"
+                        onClick={() => setEditSessionModal({
+                          sessionId: s._id,
+                          robotName: s.robotName,
+                          symbol: s.symbol || 'AUTO',
+                          autoSlTp: s.autoSlTp !== false,
+                          slPips: s.slPips || 18,
+                          tpPips: s.tpPips || 7,
+                          maxTradesPerDay: s.maxTradesPerDay || 3,
+                          lotSize: s.lotSize || 0.01,
+                        })}
+                      >
+                        <Sliders className="h-3 w-3 mr-1" /> Modifier SL/TP
+                      </Button>
+                      <Button size="sm" variant="destructive" className="h-7 text-xs" onClick={() => handleStopSession(s._id)}>
+                        <Square className="h-3 w-3 mr-1" /> Stopper
+                      </Button>
+                    </div>
                   )}
                 </div>
                 <div className="text-[11px] text-cyan-300 font-mono">
@@ -622,12 +695,32 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
                             <td className="py-1 pr-2 uppercase">{t.status === 'open' ? 'EN COURS' : t.status}</td>
                             <td className="py-1 text-right">
                               {t.status === 'open' && t.ticket && (
-                                <button
-                                  onClick={() => handleClosePosition(s._id, t.ticket)}
-                                  className="text-red-400 hover:underline"
-                                >
-                                  Clôturer
-                                </button>
+                                <div className="inline-flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditTradeModal({
+                                      sessionId: s._id,
+                                      ticket: t.ticket,
+                                      symbol: t.symbol,
+                                      side: t.side,
+                                      entryPrice: t.entryPrice,
+                                      currentPrice: t.currentPrice || t.entryPrice,
+                                      sl: t.sl,
+                                      tp: t.tp,
+                                    })}
+                                    className="text-cyan-400 hover:underline inline-flex items-center gap-0.5"
+                                    title="Modifier SL et TP de cette position"
+                                  >
+                                    <Edit3 className="h-3 w-3" /> SL/TP
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleClosePosition(s._id, t.ticket)}
+                                    className="text-red-400 hover:underline"
+                                  >
+                                    Clôturer
+                                  </button>
+                                </div>
                               )}
                             </td>
                           </tr>
@@ -676,14 +769,15 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
               </div>
 
               <div>
-                <label className="font-semibold block mb-1">Paire de devises *</label>
+                <label className="font-semibold block mb-1">Paires surveillées (Scan automatique) *</label>
                 <select
                   value={launchCfg.symbol}
                   onChange={(e) => setLaunchCfg(c => ({ ...c, symbol: e.target.value }))}
                   className="w-full h-9 px-3 rounded-md border bg-background text-xs font-mono font-bold"
                 >
+                  <option value="AUTO">🌐 Toutes les paires — Scan Auto M5 (Recommandé · ~3 trades/j)</option>
                   {(launchRobot.allowedPairs?.length ? launchRobot.allowedPairs : FOREX_PAIRS).map((p) => (
-                    <option key={p} value={p}>{p} (M5)</option>
+                    <option key={p} value={p}>{p} uniquement (M5)</option>
                   ))}
                 </select>
               </div>
@@ -703,7 +797,7 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
                   />
                 </div>
                 <div>
-                  <label className="font-semibold block mb-1">Max Trades / Jour *</label>
+                  <label className="font-semibold block mb-1">Max Trades / Jour (moy. 3/j) *</label>
                   <Input
                     type="number"
                     min="1"
@@ -716,30 +810,53 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold block mb-1">Stop Loss (pips) *</label>
-                  <Input
-                    type="number"
-                    min="3"
-                    max="500"
-                    required
-                    value={launchCfg.slPips}
-                    onChange={(e) => setLaunchCfg(c => ({ ...c, slPips: e.target.value }))}
-                    className="font-mono"
+              <div className="p-3 rounded-xl border border-cyan-500/30 bg-cyan-500/5 space-y-2.5">
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={launchCfg.autoSlTp !== false}
+                    onChange={(e) => setLaunchCfg(c => ({ ...c, autoSlTp: e.target.checked }))}
+                    className="mt-0.5 accent-cyan-500"
                   />
-                </div>
-                <div>
-                  <label className="font-semibold block mb-1">Take Profit (pips) *</label>
-                  <Input
-                    type="number"
-                    min="2"
-                    max="500"
-                    required
-                    value={launchCfg.tpPips}
-                    onChange={(e) => setLaunchCfg(c => ({ ...c, tpPips: e.target.value }))}
-                    className="font-mono"
-                  />
+                  <div>
+                    <span className="font-bold text-cyan-300 block">SL &amp; TP Automatique détecté sur chaque signal (ATR)</span>
+                    <span className="text-[11px] text-muted-foreground">
+                      Le robot calcule automatiquement le meilleur Stop Loss et Take Profit selon la paire et la volatilité. Vous pouvez aussi les modifier à tout moment (avant ou pendant le trade).
+                    </span>
+                  </div>
+                </label>
+
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label className="font-semibold block mb-1 text-[11px]">
+                      Stop Loss (pips) {launchCfg.autoSlTp ? '(fallback)' : '*'}
+                    </label>
+                    <Input
+                      type="number"
+                      min="3"
+                      max="500"
+                      required
+                      disabled={launchCfg.autoSlTp !== false}
+                      value={launchCfg.slPips}
+                      onChange={(e) => setLaunchCfg(c => ({ ...c, slPips: e.target.value }))}
+                      className="font-mono disabled:opacity-50"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold block mb-1 text-[11px]">
+                      Take Profit (pips) {launchCfg.autoSlTp ? '(fallback)' : '*'}
+                    </label>
+                    <Input
+                      type="number"
+                      min="2"
+                      max="500"
+                      required
+                      disabled={launchCfg.autoSlTp !== false}
+                      value={launchCfg.tpPips}
+                      onChange={(e) => setLaunchCfg(c => ({ ...c, tpPips: e.target.value }))}
+                      className="font-mono disabled:opacity-50"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
@@ -749,6 +866,166 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
               <Button type="submit" variant="gradient" size="sm" disabled={starting}>
                 {starting ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : <Play className="h-3.5 w-3.5 mr-1.5" />}
                 Démarrer le Robot M5
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ── MODAL MODIFICATION SL/TP SESSION EN COURS ── */}
+      {editSessionModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <form onSubmit={handleSaveSessionSettings} className="bg-background border rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b">
+              <div className="flex items-center gap-2">
+                <Sliders className="h-4 w-4 text-cyan-400" />
+                <div>
+                  <h3 className="font-bold text-sm">Modifier SL / TP &amp; Paramètres</h3>
+                  <span className="text-[11px] text-muted-foreground">{editSessionModal.robotName}</span>
+                </div>
+              </div>
+              <button type="button" onClick={() => setEditSessionModal(null)}><X className="h-4 w-4" /></button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="font-semibold block mb-1">Paires surveillées</label>
+                <select
+                  value={editSessionModal.symbol}
+                  onChange={(e) => setEditSessionModal(m => ({ ...m, symbol: e.target.value }))}
+                  className="w-full h-9 px-3 rounded-md border bg-background text-xs font-mono font-bold"
+                >
+                  <option value="AUTO">🌐 Toutes les paires — Scan Auto M5</option>
+                  {FOREX_PAIRS.map((p) => (
+                    <option key={p} value={p}>{p} uniquement</option>
+                  ))}
+                </select>
+              </div>
+
+              <label className="flex items-center gap-2 p-2.5 rounded-lg border border-cyan-500/30 bg-cyan-500/5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editSessionModal.autoSlTp}
+                  onChange={(e) => setEditSessionModal(m => ({ ...m, autoSlTp: e.target.checked }))}
+                  className="accent-cyan-500"
+                />
+                <span className="font-semibold text-cyan-300">SL / TP Automatique sur chaque signal (ATR)</span>
+              </label>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold block mb-1">Stop Loss (pips)</label>
+                  <Input
+                    type="number"
+                    min="3"
+                    max="500"
+                    disabled={editSessionModal.autoSlTp}
+                    value={editSessionModal.slPips}
+                    onChange={(e) => setEditSessionModal(m => ({ ...m, slPips: e.target.value }))}
+                    className="font-mono disabled:opacity-50"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold block mb-1">Take Profit (pips)</label>
+                  <Input
+                    type="number"
+                    min="2"
+                    max="500"
+                    disabled={editSessionModal.autoSlTp}
+                    value={editSessionModal.tpPips}
+                    onChange={(e) => setEditSessionModal(m => ({ ...m, tpPips: e.target.value }))}
+                    className="font-mono disabled:opacity-50"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold block mb-1">Lot</label>
+                  <Input
+                    type="number"
+                    min="0.01"
+                    max="50"
+                    step="0.01"
+                    value={editSessionModal.lotSize}
+                    onChange={(e) => setEditSessionModal(m => ({ ...m, lotSize: e.target.value }))}
+                    className="font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold block mb-1">Max Trades / Jour</label>
+                  <Input
+                    type="number"
+                    min="1"
+                    max="100"
+                    value={editSessionModal.maxTradesPerDay}
+                    onChange={(e) => setEditSessionModal(m => ({ ...m, maxTradesPerDay: e.target.value }))}
+                    className="font-mono"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <Button type="button" variant="outline" size="sm" onClick={() => setEditSessionModal(null)}>Annuler</Button>
+              <Button type="submit" variant="gradient" size="sm" disabled={savingSlTp}>
+                {savingSlTp ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : null}
+                Enregistrer
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ── MODAL MODIFICATION SL/TP POSITION OUVERTE ── */}
+      {editTradeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <form onSubmit={handleSaveTradeSlTp} className="bg-background border rounded-2xl w-full max-w-sm p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b">
+              <div>
+                <h3 className="font-bold text-sm">Modifier SL / TP — {editTradeModal.symbol}</h3>
+                <span className="text-[11px] font-mono text-muted-foreground">
+                  {editTradeModal.side} #{String(editTradeModal.ticket).slice(-6)} · Entrée {editTradeModal.entryPrice} · Actuel {editTradeModal.currentPrice}
+                </span>
+              </div>
+              <button type="button" onClick={() => setEditTradeModal(null)}><X className="h-4 w-4" /></button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="font-semibold block mb-1">Nouveau Stop Loss (prix)</label>
+                <Input
+                  type="number"
+                  step="any"
+                  required
+                  value={editTradeModal.sl}
+                  onChange={(e) => setEditTradeModal(m => ({ ...m, sl: e.target.value }))}
+                  className="font-mono"
+                />
+              </div>
+              <div>
+                <label className="font-semibold block mb-1">Nouveau Take Profit (prix)</label>
+                <Input
+                  type="number"
+                  step="any"
+                  required
+                  value={editTradeModal.tp}
+                  onChange={(e) => setEditTradeModal(m => ({ ...m, tp: e.target.value }))}
+                  className="font-mono"
+                />
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                {editTradeModal.side === 'BUY'
+                  ? `Pour un BUY : SL < ${editTradeModal.currentPrice} et TP > ${editTradeModal.currentPrice}.`
+                  : `Pour un SELL : SL > ${editTradeModal.currentPrice} et TP < ${editTradeModal.currentPrice}.`}
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <Button type="button" variant="outline" size="sm" onClick={() => setEditTradeModal(null)}>Annuler</Button>
+              <Button type="submit" variant="gradient" size="sm" disabled={savingSlTp}>
+                {savingSlTp ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : null}
+                Mettre à jour SL / TP
               </Button>
             </div>
           </form>

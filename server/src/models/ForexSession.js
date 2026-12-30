@@ -25,12 +25,14 @@ const forexSessionSchema = new mongoose.Schema({
   robotName: { type: String, required: true },
 
   // User launch settings
-  symbol: { type: String, required: true, default: 'EURUSD' },
+  symbol: { type: String, required: true, default: 'AUTO' }, // 'AUTO' scans all Forex pairs automatically
+  pairs: { type: [String], default: [] },
   timeframe: { type: String, default: '5m' }, // Strictly 5m M5 scalping
   lotSize: { type: Number, required: true, default: 0.01 },
-  maxTradesPerDay: { type: Number, required: true, default: 8 },
-  slPips: { type: Number, required: true, default: 20 },
-  tpPips: { type: Number, required: true, default: 8 },
+  maxTradesPerDay: { type: Number, required: true, default: 3 },
+  autoSlTp: { type: Boolean, default: true }, // Auto-detect optimal SL/TP per signal using ATR + swing structure
+  slPips: { type: Number, required: true, default: 18 },
+  tpPips: { type: Number, required: true, default: 7 },
 
   // Runtime state
   status: { type: String, enum: ['running', 'stopped', 'error'], default: 'running', index: true },

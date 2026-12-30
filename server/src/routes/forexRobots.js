@@ -439,7 +439,17 @@ router.get('/sessions', authenticate, async (req, res) => {
 // Free on Demo Simulator account; requires subscription on real/external MT4/MT5 broker accounts
 router.post('/sessions/start', authenticate, async (req, res) => {
   try {
-    const { robotId, accountId, symbol = 'EURUSD', lotSize = 0.01, maxTradesPerDay = 8, slPips = 18, tpPips = 7 } = req.body;
+    const {
+      robotId,
+      accountId,
+      symbol = 'AUTO',
+      pairs,
+      lotSize = 0.01,
+      maxTradesPerDay = 3,
+      autoSlTp = true,
+      slPips = 18,
+      tpPips = 7,
+    } = req.body;
     const robot = await ForexRobot.findOne({ _id: robotId, isActive: true });
     if (!robot) return res.status(404).json({ error: 'Robot Forex introuvable' });
 
@@ -465,10 +475,15 @@ router.post('/sessions/start', authenticate, async (req, res) => {
     }
 
     const cleanLot = Math.max(0.01, Math.min(50, Number(lotSize || 0.01)));
-    const cleanMaxTrades = Math.max(1, Math.min(100, parseInt(maxTradesPerDay || 8, 10)));
+    const cleanMaxTrades = Math.max(1, Math.min(100, parseInt(maxTradesPerDay || 3, 10)));
+    const cleanAutoSlTp = autoSlTp !== false && autoSlTp !== 'false';
     const cleanSl = Math.max(3, Math.min(500, Number(slPips || 18)));
     const cleanTp = Math.max(2, Math.min(500, Number(tpPips || 7)));
-    const cleanSymbol = String(symbol || robot.defaultPair || 'EURUSD').toUpperCase().replace(/[^A-Z0-9._-]/g, '');
+    const rawSym = String(symbol || 'AUTO').toUpperCase().replace(/[^A-Z0-9._-]/g, '');
+    const cleanSymbol = rawSym === 'ALL' ? 'AUTO' : (rawSym || 'AUTO');
+    const cleanPairs = Array.isArray(pairs) && pairs.length
+      ? pairs.map((p) => String(p).toUpperCase().replace(/[^A-Z0-9._-]/g, '')).filter(Boolean)
+      : (robot.allowedPairs?.length ? robot.allowedPairs : forexEngine.ALL_FOREX_PAIRS);
 
     const session = await ForexSession.create({
       user: req.user._id,
@@ -477,27 +492,133 @@ router.post('/sessions/start', authenticate, async (req, res) => {
       robotSlug: robot.slug,
       robotName: robot.name,
       symbol: cleanSymbol,
+      pairs: cleanSymbol === 'AUTO' ? cleanPairs : [cleanSymbol],
       timeframe: '5m', // Strictly M5 scalping
       lotSize: cleanLot,
       maxTradesPerDay: cleanMaxTrades,
+      autoSlTp: cleanAutoSlTp,
       slPips: cleanSl,
       tpPips: cleanTp,
       status: 'running',
       lastTradeDate: new Date().toISOString().slice(0, 10),
-      lastSignal: `Initialisation ${robot.name} (M5) sur ${cleanSymbol}...`,
+      lastSignal: cleanSymbol === 'AUTO'
+        ? `Initialisation Scan Auto M5 (${cleanPairs.length} paires) · SL/TP ${cleanAutoSlTp ? 'Auto ATR' : `${cleanSl}p/${cleanTp}p`}...`
+        : `Initialisation ${robot.name} (M5) sur ${cleanSymbol}...`,
       logs: [{
         ts: new Date(),
         level: 'info',
-        message: `Démarrage M5 Scalping ${account.isDemoSimulator ? '[DÉMO LIVE GRATUIT]' : '[BROKER MT4/MT5]'} | ${cleanSymbol} | Lot ${cleanLot} | SL ${cleanSl}p | TP ${cleanTp}p | Max ${cleanMaxTrades}/jour`,
+        message: `Démarrage M5 Scalping ${account.isDemoSimulator ? '[DÉMO LIVE GRATUIT]' : '[BROKER MT4/MT5]'} | ${cleanSymbol === 'AUTO' ? `AUTO (${cleanPairs.length} paires)` : cleanSymbol} | Lot ${cleanLot} | ${cleanAutoSlTp ? 'SL/TP Auto ATR' : `SL ${cleanSl}p / TP ${cleanTp}p`} | Objectif ${cleanMaxTrades}/jour`,
       }],
     });
 
     // Lancer une évaluation initiale immédiate en arrière-plan pour afficher l'analyse M5 du marché réel
     setTimeout(() => { forexEngine.tickSessionById(session._id).catch(() => {}); }, 200);
 
-    res.json({ session, message: `${robot.name} démarré en M5 sur ${cleanSymbol}${account.isDemoSimulator ? ' (Démo Live Gratuit)' : ''} !` });
+    res.json({
+      session,
+      message: `${robot.name} démarré en M5 (${cleanSymbol === 'AUTO' ? `Scan Auto ${cleanPairs.length} paires` : cleanSymbol})${account.isDemoSimulator ? ' — Démo Live Gratuit' : ''} !`,
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Update running session SL/TP mode (Auto ATR vs Manual), SL/TP pips, lotSize, maxTradesPerDay, or pair mode
+router.patch('/sessions/:id/settings', authenticate, async (req, res) => {
+  try {
+    const session = await ForexSession.findOne({ _id: req.params.id, user: req.user._id });
+    if (!session) return res.status(404).json({ error: 'Session introuvable' });
+
+    const { autoSlTp, slPips, tpPips, maxTradesPerDay, lotSize, symbol } = req.body;
+    if (autoSlTp !== undefined) session.autoSlTp = Boolean(autoSlTp);
+    if (slPips !== undefined) session.slPips = Math.max(3, Math.min(500, Number(slPips)));
+    if (tpPips !== undefined) session.tpPips = Math.max(2, Math.min(500, Number(tpPips)));
+    if (maxTradesPerDay !== undefined) session.maxTradesPerDay = Math.max(1, Math.min(100, parseInt(maxTradesPerDay, 10)));
+    if (lotSize !== undefined) session.lotSize = Math.max(0.01, Math.min(50, Number(lotSize)));
+    if (symbol !== undefined && String(symbol).trim()) {
+      const cleanSym = String(symbol).toUpperCase().replace(/[^A-Z0-9._-]/g, '');
+      session.symbol = cleanSym === 'ALL' ? 'AUTO' : cleanSym;
+    }
+
+    session.logs.unshift({
+      ts: new Date(),
+      level: 'info',
+      message: `Paramètres modifiés : ${session.symbol} | ${session.autoSlTp ? 'SL/TP Auto ATR' : `SL ${session.slPips}p / TP ${session.tpPips}p`} | Max ${session.maxTradesPerDay}/j | Lot ${session.lotSize}`,
+    });
+    await session.save();
+    res.json({ session, message: 'Paramètres SL / TP de la session mis à jour.' });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Modify SL / TP directly on an open trade (Demo Simulator or Live MetaApi MT4/MT5)
+router.patch('/sessions/:id/trades/:ticket/sltp', authenticate, async (req, res) => {
+  try {
+    const session = await ForexSession.findOne({ _id: req.params.id, user: req.user._id });
+    if (!session) return res.status(404).json({ error: 'Session introuvable' });
+    const account = await ForexAccount.findById(session.account);
+    if (!account) return res.status(404).json({ error: 'Compte introuvable' });
+
+    const tr = session.trades.find((t) => String(t.ticket) === String(req.params.ticket));
+    if (!tr || tr.status !== 'open') {
+      return res.status(400).json({ error: 'Position ouverte introuvable ou déjà clôturée.' });
+    }
+
+    const tradeSym = String(tr.symbol || 'EURUSD').toUpperCase();
+    const digits = forexEngine.priceDigits(tradeSym);
+    const pip = forexEngine.pipSize(tradeSym);
+
+    let newSl = req.body.sl !== undefined && req.body.sl !== '' ? Number(req.body.sl) : tr.sl;
+    let newTp = req.body.tp !== undefined && req.body.tp !== '' ? Number(req.body.tp) : tr.tp;
+
+    // Also allow passing slPips / tpPips relative to entryPrice
+    if (req.body.slPips !== undefined && req.body.slPips !== '') {
+      const sp = Math.max(1, Number(req.body.slPips));
+      newSl = tr.side === 'BUY' ? tr.entryPrice - sp * pip : tr.entryPrice + sp * pip;
+    }
+    if (req.body.tpPips !== undefined && req.body.tpPips !== '') {
+      const tp = Math.max(1, Number(req.body.tpPips));
+      newTp = tr.side === 'BUY' ? tr.entryPrice + tp * pip : tr.entryPrice - tp * pip;
+    }
+
+    if (!Number.isFinite(newSl) || !Number.isFinite(newTp) || newSl <= 0 || newTp <= 0) {
+      return res.status(400).json({ error: 'Valeurs SL et TP invalides.' });
+    }
+
+    newSl = Number(newSl.toFixed(digits));
+    newTp = Number(newTp.toFixed(digits));
+
+    const refPrice = Number(tr.currentPrice || tr.entryPrice);
+    if (tr.side === 'BUY' && (newSl >= refPrice || newTp <= refPrice)) {
+      return res.status(400).json({
+        error: `Pour un BUY (${tradeSym} @ ${refPrice}), le Stop Loss doit être inférieur au prix actuel et le Take Profit supérieur.`,
+      });
+    }
+    if (tr.side === 'SELL' && (newSl <= refPrice || newTp >= refPrice)) {
+      return res.status(400).json({
+        error: `Pour un SELL (${tradeSym} @ ${refPrice}), le Stop Loss doit être supérieur au prix actuel et le Take Profit inférieur.`,
+      });
+    }
+
+    if (!account.isDemoSimulator) {
+      await metaApi.modifyPositionSlTp(account.metaApiAccountId, account.metaApiRegion, tr.ticket, {
+        stopLoss: newSl,
+        takeProfit: newTp,
+      });
+    }
+
+    tr.sl = newSl;
+    tr.tp = newTp;
+    session.logs.unshift({
+      ts: new Date(),
+      level: 'info',
+      message: `SL/TP modifié manuellement sur ${tradeSym} #${tr.ticket} : SL ${newSl} | TP ${newTp}`,
+    });
+    await session.save();
+    res.json({ session, trade: tr, message: `SL (${newSl}) et TP (${newTp}) mis à jour sur #${tr.ticket}.` });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
   }
 });
 
@@ -526,17 +647,18 @@ router.post('/sessions/:id/close-position/:ticket', authenticate, async (req, re
     const tr = session.trades.find((t) => String(t.ticket) === String(req.params.ticket));
     if (account.isDemoSimulator) {
       if (tr && tr.status === 'open') {
-        const bars = await candleProvider.getCandles(session.symbol, '5m', { count: 10 }).catch(() => []);
-        const closePx = Number(bars[bars.length - 1]?.close || tr.entryPrice);
-        const pnl = forexEngine.constructor.calcUsdPnl
-          ? forexEngine.constructor.calcUsdPnl(session.symbol, tr.side, tr.entryPrice, closePx, tr.lotSize)
-          : require('../services/ForexRobotEngine').calcUsdPnl(session.symbol, tr.side, tr.entryPrice, closePx, tr.lotSize);
+        const tradeSym = String(tr.symbol || (session.symbol === 'AUTO' ? 'EURUSD' : session.symbol)).toUpperCase();
+        const bars = await candleProvider.getCandles(tradeSym, '5m', { count: 10 }).catch(() => []);
+        const closePx = Number(bars[bars.length - 1]?.close || tr.currentPrice || tr.entryPrice);
+        const pnl = forexEngine.calcUsdPnl(tradeSym, tr.side, tr.entryPrice, closePx, tr.lotSize);
+        tr.currentPrice = closePx;
         tr.closePrice = closePx;
         tr.pnl = pnl;
         tr.status = pnl >= 0 ? 'won' : 'lost';
         tr.closedAt = new Date();
         if (pnl >= 0) session.wins += 1; else session.losses += 1;
         session.netPnl = +(Number(session.netPnl || 0) + pnl).toFixed(2);
+        session.floatingPnl = 0;
         account.balance = +(Number(account.balance || 0) + pnl).toFixed(2);
         account.equity = account.balance;
         await account.save();
@@ -550,6 +672,7 @@ router.post('/sessions/:id/close-position/:ticket', authenticate, async (req, re
     if (tr) {
       tr.status = 'closed';
       tr.closedAt = new Date();
+      session.floatingPnl = 0;
     }
     session.logs.unshift({ ts: new Date(), level: 'info', message: `Position #${req.params.ticket} clôturée manuellement.` });
     await session.save();

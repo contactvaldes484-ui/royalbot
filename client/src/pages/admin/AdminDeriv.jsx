@@ -74,6 +74,7 @@ export default function AdminDeriv() {
   const [derivWsUrl, setDerivWsUrl] = useState('wss://ws.derivws.com/websockets/v3')
   const [derivTrialDays, setDerivTrialDays] = useState(7)
   const [savingSettings, setSavingSettings] = useState(false)
+  const [togglingBuilder, setTogglingBuilder] = useState(false)
 
   useEffect(() => {
     loadData()
@@ -219,6 +220,21 @@ export default function AdminDeriv() {
       await loadData()
     } catch (err) {
       alert(err.message)
+    }
+  }
+
+  async function handleQuickToggleBotBuilder() {
+    const nextVal = !derivBotBuilderEnabled
+    setTogglingBuilder(true)
+    try {
+      const api = (await import('../../lib/api')).default
+      await api.put('/admin/settings', { derivBotBuilderEnabled: nextVal })
+      setDerivBotBuilderEnabled(nextVal)
+      await loadData()
+    } catch (err) {
+      alert(err.response?.data?.error || err.message)
+    } finally {
+      setTogglingBuilder(false)
     }
   }
 
@@ -385,6 +401,51 @@ export default function AdminDeriv() {
         </Card>
       </div>
 
+      {/* ── CONTRÔLE RAPIDE 1-CLIC : ACTIVATION BOT BUILDER UTILISATEURS ── */}
+      <div className="p-4 rounded-2xl bg-slate-900/90 border border-cyan-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center shrink-0">
+            <Sparkles className="w-5 h-5 text-cyan-400" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="text-sm font-bold text-white">Bot Builder chez les Utilisateurs</h3>
+              {derivBotBuilderEnabled ? (
+                <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-500/40 text-[10px]">
+                  ✓ ACTIVÉ (Visible sur le dashboard utilisateur)
+                </Badge>
+              ) : (
+                <Badge className="bg-rose-500/20 text-rose-300 border-rose-500/40 text-[10px]">
+                  ✗ DÉSACTIVÉ (Masqué aux utilisateurs)
+                </Badge>
+              )}
+            </div>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Activez ou désactivez l&apos;onglet <strong>Bot Builder Studio</strong> sur le tableau de bord des utilisateurs en 1 clic (enregistrement instantané).
+            </p>
+          </div>
+        </div>
+        <Button
+          type="button"
+          disabled={togglingBuilder}
+          onClick={handleQuickToggleBotBuilder}
+          className={`shrink-0 font-bold text-xs ${
+            derivBotBuilderEnabled
+              ? 'bg-rose-600 hover:bg-rose-500 text-white'
+              : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+          }`}
+        >
+          {togglingBuilder ? (
+            <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+          ) : derivBotBuilderEnabled ? (
+            <XCircle className="w-4 h-4 mr-1.5" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 mr-1.5" />
+          )}
+          {derivBotBuilderEnabled ? 'Désactiver pour les utilisateurs' : 'Activer pour les utilisateurs'}
+        </Button>
+      </div>
+
       {/* ── ONGLETS GESTION ───────────────────────────────────────────── */}
       <div className="flex border-b border-slate-800 space-x-2 overflow-x-auto no-scrollbar">
         <button
@@ -414,11 +475,12 @@ export default function AdminDeriv() {
         </button>
         <button
           onClick={() => setActiveTab('settings')}
-          className={`py-3 px-6 font-bold text-sm border-b-2 transition whitespace-nowrap ${
+          className={`py-3 px-6 font-bold text-sm border-b-2 transition whitespace-nowrap flex items-center gap-1.5 ${
             activeTab === 'settings' ? 'border-emerald-500 text-emerald-400' : 'border-transparent text-slate-400 hover:text-white'
           }`}
         >
-          Lien de Parrainage Deriv
+          <Settings className="w-4 h-4" />
+          <span>Configuration / Paramètres Deriv</span>
         </button>
       </div>
 

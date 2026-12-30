@@ -481,6 +481,8 @@ export const forexRobotsAPI = {
   deleteAccount: (id) => api.delete(`/forex-robots/accounts/${id}`),
   getSessions: () => api.get('/forex-robots/sessions'),
   startSession: (data) => api.post('/forex-robots/sessions/start', data),
+  updateSessionSettings: (sessionId, data) => api.patch(`/forex-robots/sessions/${sessionId}/settings`, data),
+  updateTradeSlTp: (sessionId, ticket, data) => api.patch(`/forex-robots/sessions/${sessionId}/trades/${ticket}/sltp`, data),
   stopSession: (id) => api.post(`/forex-robots/sessions/${id}/stop`),
   closePosition: (sessionId, ticket) => api.post(`/forex-robots/sessions/${sessionId}/close-position/${ticket}`),
   // Admin
