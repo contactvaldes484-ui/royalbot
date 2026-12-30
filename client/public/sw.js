@@ -1,8 +1,5 @@
-const CACHE_NAME = 'RoyalBot-v4';
-const STATIC_ASSETS = [
-  '/',
-  '/dashboard',
-];
+const CACHE_NAME = 'RoyalBot-v5';
+const STATIC_ASSETS = [];
 
 // ── Install: cache static assets ─────────────────────────────
 self.addEventListener('install', (event) => {
@@ -26,14 +23,17 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Skip non-GET, API, dynamic manifest and brand icon requests
+  // Skip non-GET, navigation HTML, Vite hashed /assets/, API, dynamic manifest and brand icon requests
   if (event.request.method !== 'GET') return;
   if (
+    event.request.mode === 'navigate' ||
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/ws') ||
+    url.pathname.startsWith('/assets/') ||
     url.pathname === '/manifest.json' ||
     url.pathname === '/favicon.ico' ||
-    url.pathname === '/pwa-icon.png'
+    url.pathname === '/pwa-icon.png' ||
+    url.pathname === '/sw.js'
   ) return;
 
   event.respondWith(

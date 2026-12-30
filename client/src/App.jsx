@@ -1,4 +1,30 @@
-import React, { useEffect, Suspense, lazy } from 'react'
+import React, { useEffect, Suspense, lazy as reactLazy } from 'react'
+
+// Auto-reload once if a stale lazy-loaded chunk fails after a new production build
+function lazy(factory) {
+  return reactLazy(() =>
+    factory().catch(async (err) => {
+      const msg = String(err?.message || '')
+      const isChunkErr =
+        msg.includes('Failed to fetch dynamically imported module') ||
+        msg.includes('Importing a module script failed') ||
+        msg.includes('Loading chunk')
+      const lastReload = Number(sessionStorage.getItem('royalbot_chunk_reloaded_at') || 0)
+      if (isChunkErr && Date.now() - lastReload > 15000) {
+        sessionStorage.setItem('royalbot_chunk_reloaded_at', String(Date.now()))
+        try {
+          if ('caches' in window) {
+            const keys = await caches.keys()
+            await Promise.all(keys.map((k) => caches.delete(k)))
+          }
+        } catch (_) {}
+        window.location.reload()
+        return new Promise(() => {})
+      }
+      throw err
+    })
+  )
+}
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
 import useStore from './store/useStore'
 import { applyLanguage } from './lib/i18n'

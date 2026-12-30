@@ -340,6 +340,10 @@ if (fs.existsSync(clientDist)) {
   }));
   app.get('*', async (req, res, next) => {
     if (req.path.startsWith('/api') || req.path.startsWith('/ws')) return next();
+    // Ne jamais renvoyer index.html pour un fichier JS/CSS/asset manquant (évite l'erreur MIME/module après un rebuild)
+    if (req.path.startsWith('/assets/') || /\.(?:js|mjs|css|map|png|jpg|jpeg|svg|webp|ico|woff2?)$/i.test(req.path)) {
+      return res.status(404).type('text/plain').send('Asset not found');
+    }
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     const indexPath = path.join(clientDist, 'index.html');
     try {
