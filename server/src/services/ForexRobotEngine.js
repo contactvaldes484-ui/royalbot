@@ -484,6 +484,7 @@ class ForexRobotEngine {
 
           if (closedPrice !== null) {
             const pnl = calcUsdPnl(session.symbol, tr.side, tr.entryPrice, closedPrice, tr.lotSize);
+            tr.currentPrice = Number(Number(closedPrice).toFixed(digits));
             tr.closePrice = Number(Number(closedPrice).toFixed(digits));
             tr.pnl = pnl;
             tr.status = pnl >= 0 ? 'won' : 'lost';
@@ -497,10 +498,14 @@ class ForexRobotEngine {
               `[DÉMO LIVE] Position #${tr.ticket} clôturée (${tr.status.toUpperCase()}) à ${tr.closePrice} | PnL: ${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}`
             );
           } else {
-            floatingPnl += calcUsdPnl(session.symbol, tr.side, tr.entryPrice, livePrice, tr.lotSize);
+            const tradeFloating = calcUsdPnl(session.symbol, tr.side, tr.entryPrice, livePrice, tr.lotSize);
+            tr.currentPrice = Number(Number(livePrice).toFixed(digits));
+            tr.pnl = tradeFloating;
+            floatingPnl += tradeFloating;
           }
         }
 
+        session.floatingPnl = +floatingPnl.toFixed(2);
         account.equity = +(Number(account.balance || 0) + floatingPnl).toFixed(2);
         account.connectionStatus = 'connected';
         account.lastSyncAt = new Date();
@@ -508,6 +513,8 @@ class ForexRobotEngine {
 
         const hasOpenDemo = session.trades.some((t) => t.status === 'open');
         if (hasOpenDemo) {
+          const pnlTag = session.floatingPnl >= 0 ? 'EN PROFIT' : 'EN PERTE';
+          session.lastSignal = `[Démo M5 · ${session.symbol} @ ${livePrice.toFixed(digits)}] Position ouverte · ${pnlTag} (${session.floatingPnl >= 0 ? '+' : ''}$${session.floatingPnl.toFixed(2)})`;
           session.lastCheckAt = new Date();
           await session.save();
           return;
@@ -548,8 +555,10 @@ class ForexRobotEngine {
             symbol: session.symbol,
             lotSize: session.lotSize,
             entryPrice: entry,
+            currentPrice: Number(livePrice.toFixed(digits)),
             sl,
             tp,
+            pnl: calcUsdPnl(session.symbol, evalRes.signal, entry, livePrice, session.lotSize),
             status: 'open',
             signalReason: evalRes.reason,
             openedAt: new Date(),
@@ -573,14 +582,23 @@ class ForexRobotEngine {
       }
 
       const liveById = new Map((Array.isArray(openPositions) ? openPositions : []).map((p) => [String(p.id), p]));
+      let metaFloatingPnl = 0;
       for (const tr of session.trades) {
         if (tr.status !== 'open' || !tr.ticket) continue;
         const live = liveById.get(String(tr.ticket));
         if (live) {
+          const curPx = Number(live.currentPrice || tr.entryPrice || 0);
+          tr.currentPrice = Number(curPx.toFixed(digits));
+          const livePnl = live.profit !== undefined && live.profit !== null
+            ? Number(Number(live.profit).toFixed(2))
+            : calcUsdPnl(session.symbol, tr.side, tr.entryPrice, curPx, tr.lotSize);
+          tr.pnl = livePnl;
+          metaFloatingPnl += livePnl;
+
           const tpDist = Number(session.tpPips || 8) * pip;
           const profitMove = tr.side === 'BUY'
-            ? Number(live.currentPrice || 0) - tr.entryPrice
-            : tr.entryPrice - Number(live.currentPrice || 0);
+            ? curPx - tr.entryPrice
+            : tr.entryPrice - curPx;
           if (profitMove >= tpDist * 0.55 && !session.beMovedTickets.includes(String(tr.ticket))) {
             const bePrice = Number(
               (tr.side === 'BUY' ? tr.entryPrice + 0.5 * pip : tr.entryPrice - 0.5 * pip).toFixed(digits)
@@ -600,6 +618,7 @@ class ForexRobotEngine {
           tr.closedAt = new Date();
         }
       }
+      session.floatingPnl = +metaFloatingPnl.toFixed(2);
 
       try {
         const accInfo = await metaApi.getAccountInformation(account.metaApiAccountId, account.metaApiRegion);
@@ -617,6 +636,8 @@ class ForexRobotEngine {
         (t) => t.status === 'open' && liveById.has(String(t.ticket))
       );
       if (hasOpenSessionTrade) {
+        const pnlTag = session.floatingPnl >= 0 ? 'EN PROFIT' : 'EN PERTE';
+        session.lastSignal = `[MT4/MT5 · ${session.symbol}] Position ouverte · ${pnlTag} (${session.floatingPnl >= 0 ? '+' : ''}$${session.floatingPnl.toFixed(2)})`;
         session.lastCheckAt = new Date();
         await session.save();
         return;
@@ -670,8 +691,10 @@ class ForexRobotEngine {
           symbol: session.symbol,
           lotSize: session.lotSize,
           entryPrice: entry,
+          currentPrice: entry,
           sl,
           tp,
+          pnl: 0,
           status: 'open',
           signalReason: evalRes.reason,
           openedAt: new Date(),

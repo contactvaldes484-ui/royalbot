@@ -556,7 +556,18 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
                       {s.account?.isDemoSimulator ? 'DÉMO LIVE GRATUIT' : 'BROKER MT4/MT5'}
                     </Badge>
                     <span className="text-[11px] font-mono text-muted-foreground">
-                      Lot {s.lotSize} | SL {s.slPips}p | TP {s.tpPips}p | Trades/j: {s.tradesToday}/{s.maxTradesPerDay} | PnL: <strong className={Number(s.netPnl || 0) >= 0 ? 'text-emerald-400' : 'text-red-400'}>{Number(s.netPnl || 0) >= 0 ? '+' : ''}${Number(s.netPnl || 0).toFixed(2)}</strong>
+                      Lot {s.lotSize} | SL {s.slPips}p | TP {s.tpPips}p | Trades/j: {s.tradesToday}/{s.maxTradesPerDay} | PnL clôturé: <strong className={Number(s.netPnl || 0) >= 0 ? 'text-emerald-400' : 'text-red-400'}>{Number(s.netPnl || 0) >= 0 ? '+' : ''}${Number(s.netPnl || 0).toFixed(2)}</strong>
+                      {(s.trades || []).some((t) => t.status === 'open') && (() => {
+                        const flt = s.floatingPnl !== undefined && s.floatingPnl !== null
+                          ? Number(s.floatingPnl)
+                          : (s.trades || []).filter((t) => t.status === 'open').reduce((acc, t) => acc + Number(t.pnl || 0), 0)
+                        const isPos = flt >= 0
+                        return (
+                          <span className={`ml-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-bold ${isPos ? 'bg-emerald-500/20 text-emerald-300' : 'bg-red-500/20 text-red-300'}`}>
+                            {isPos ? 'EN PROFIT' : 'EN PERTE'} ({isPos ? '+' : ''}${flt.toFixed(2)})
+                          </span>
+                        )
+                      })()}
                     </span>
                   </div>
                   {s.status === 'running' && (
@@ -579,25 +590,36 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
                           <th className="py-1 pr-2">Paire</th>
                           <th className="py-1 pr-2">Lot</th>
                           <th className="py-1 pr-2">Entrée</th>
+                          <th className="py-1 pr-2">Prix actuel</th>
                           <th className="py-1 pr-2">SL / TP</th>
-                          <th className="py-1 pr-2">PnL</th>
+                          <th className="py-1 pr-2">PnL (Profit/Perte)</th>
                           <th className="py-1 pr-2">Statut</th>
                           <th className="py-1 text-right">Action</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {s.trades.slice(0, 10).map((t, idx) => (
+                        {s.trades.slice(0, 10).map((t, idx) => {
+                          const pnlVal = Number(t.pnl || 0)
+                          const isProfit = pnlVal >= 0
+                          const curPx = t.status === 'open' ? (t.currentPrice || t.entryPrice) : (t.closePrice || t.currentPrice || '—')
+                          return (
                           <tr key={t.ticket || idx} className="border-b border-slate-900">
                             <td className="py-1 pr-2">#{String(t.ticket).slice(-6)}</td>
                             <td className={`py-1 pr-2 font-bold ${t.side === 'BUY' ? 'text-emerald-400' : 'text-red-400'}`}>{t.side}</td>
                             <td className="py-1 pr-2">{t.symbol}</td>
                             <td className="py-1 pr-2">{t.lotSize}</td>
                             <td className="py-1 pr-2">{t.entryPrice}</td>
+                            <td className="py-1 pr-2 text-cyan-300">{curPx}</td>
                             <td className="py-1 pr-2">{t.sl} / {t.tp}</td>
-                            <td className={`py-1 pr-2 font-bold ${Number(t.pnl || 0) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                              {t.status === 'open' ? '—' : `${Number(t.pnl || 0) >= 0 ? '+' : ''}$${Number(t.pnl || 0).toFixed(2)}`}
+                            <td className={`py-1 pr-2 font-bold ${isProfit ? 'text-emerald-400' : 'text-red-400'}`}>
+                              {`${isProfit ? '+' : ''}$${pnlVal.toFixed(2)}`}
+                              {t.status === 'open' && (
+                                <span className={`ml-1.5 px-1.5 py-0.5 rounded text-[9px] uppercase ${isProfit ? 'bg-emerald-500/20 text-emerald-300' : 'bg-red-500/20 text-red-300'}`}>
+                                  {isProfit ? 'Profit' : 'Perte'}
+                                </span>
+                              )}
                             </td>
-                            <td className="py-1 pr-2 uppercase">{t.status}</td>
+                            <td className="py-1 pr-2 uppercase">{t.status === 'open' ? 'EN COURS' : t.status}</td>
                             <td className="py-1 text-right">
                               {t.status === 'open' && t.ticket && (
                                 <button
@@ -609,7 +631,8 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
                               )}
                             </td>
                           </tr>
-                        ))}
+                          )
+                        })}
                       </tbody>
                     </table>
                   </div>

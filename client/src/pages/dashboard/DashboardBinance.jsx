@@ -61,6 +61,7 @@ export default function DashboardBinance() {
   const [connectExchange, setConnectExchange] = useState('binance') // 'binance' | 'bybit'
   const [showConnectForm, setShowConnectForm] = useState(false)
   const connectFormRef = useRef(null)
+  const launchPanelRef = useRef(null)
   const [connectForm, setConnectForm] = useState({ apiKey: '', apiSecret: '', label: '', market: 'both', isTestnet: true })
   const [showSecret, setShowSecret] = useState(false)
   const [connectLoading, setConnectLoading] = useState(false)
@@ -131,6 +132,15 @@ export default function DashboardBinance() {
     }
   }, [showConnectForm, loading])
 
+  useEffect(() => {
+    if (tab === 'robots' && selectedRobot && selectedAccount) {
+      const t = setTimeout(() => {
+        launchPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }, 120)
+      return () => clearTimeout(t)
+    }
+  }, [tab, selectedRobot, selectedAccount])
+
   useEffect(() => { if (tab === 'trades') fetchTrades() }, [tab])
 
   useEffect(() => {
@@ -195,22 +205,112 @@ export default function DashboardBinance() {
     } catch (err) { showMsg('error', 'Test de connexion échoué.') }
   }
 
+  const accountHasSpot = (acc) => Boolean(acc?.permissions?.spot)
+  const accountHasFutures = (acc) => Boolean(acc?.permissions?.futures || acc?.permissions?.linear)
+  const hasConnectedSpot = accounts.some(accountHasSpot)
+  const hasConnectedFutures = accounts.some(accountHasFutures)
+  const hasActiveTestnetSpot = accounts.some(a => a.isTestnet && accountHasSpot(a))
+  const hasActiveTestnetFutures = accounts.some(a => a.isTestnet && accountHasFutures(a))
+
+  const canUseRobot = (tier) => {
+    const plan = user?.subscription?.plan || 'free'
+    return (PLAN_RANK[plan] || 0) >= (PLAN_RANK[tier] || 0)
+  }
+
+  const getRobotAccess = (robot) => {
+    const mkts = Array.isArray(robot?.markets) && robot.markets.length ? robot.markets : ['spot']
+    const supportsSpot = mkts.includes('spot')
+    const supportsFutures = mkts.includes('futures')
+    const isFuturesOnly = supportsFutures && !supportsSpot
+
+    // Robots 100% Futures : restent bloqués jusqu'à la connexion d'un compte Futures (réel ou Testnet Futures)
+    if (isFuturesOnly) {
+      if (!hasConnectedFutures) {
+        return {
+          allowed: false,
+          reason: 'Compte Binance Futures (ou Testnet Futures) requis',
+        }
+      }
+      const futuresUnlocked = isAdmin || Boolean(platformSettings?.allRobotsFree) || hasActiveTestnetFutures || canUseRobot(robot.tier)
+      if (!futuresUnlocked) {
+        return {
+          allowed: false,
+          reason: `Abonnement ${robot.planRequired?.toUpperCase()} requis`,
+        }
+      }
+      return { allowed: true, reason: '' }
+    }
+
+    // Robots Spot & Spot/Futures : débloqués pour tester dès qu'un compte Testnet Spot est connecté
+    const spotUnlocked =
+      isAdmin ||
+      Boolean(platformSettings?.allRobotsFree) ||
+      hasActiveTestnetSpot ||
+      (supportsFutures && hasActiveTestnetFutures) ||
+      canUseRobot(robot.tier)
+
+    if (!spotUnlocked) {
+      return {
+        allowed: false,
+        reason: `Abonnement ${robot.planRequired?.toUpperCase()} requis`,
+      }
+    }
+    return { allowed: true, reason: '' }
+  }
+
   const selectRobot = (robot) => {
-    if (!canUseRobot(robot.tier)) return
+    const access = getRobotAccess(robot)
+    if (!access.allowed) {
+      showMsg('error', access.reason)
+      return
+    }
+
+    const mkts = Array.isArray(robot?.markets) && robot.markets.length ? robot.markets : ['spot']
+    const supportsSpot = mkts.includes('spot')
+    const supportsFutures = mkts.includes('futures')
+    const isFuturesOnly = supportsFutures && !supportsSpot
+
+    let targetAcc = accounts.find(a => a._id === selectedAccount) || null
+    if (isFuturesOnly) {
+      if (!accountHasFutures(targetAcc)) {
+        targetAcc = accounts.find(accountHasFutures) || targetAcc
+      }
+    } else if (supportsSpot) {
+      if (!targetAcc || (!accountHasSpot(targetAcc) && !(supportsFutures && accountHasFutures(targetAcc)))) {
+        targetAcc = accounts.find(accountHasSpot) || accounts.find(accountHasFutures) || accounts[0] || null
+      }
+    }
+
+    if (targetAcc && targetAcc._id !== selectedAccount) {
+      setSelectedAccount(targetAcc._id)
+    }
+
+    if (isFuturesOnly) {
+      setLaunchMarket('futures')
+    } else if (targetAcc && accountHasSpot(targetAcc)) {
+      setLaunchMarket('spot')
+    } else if (targetAcc && accountHasFutures(targetAcc) && supportsFutures) {
+      setLaunchMarket('futures')
+    } else {
+      setLaunchMarket(mkts[0] || 'spot')
+    }
+
     setSelectedRobot(robot.key)
-    setLaunchMarket(robot.markets?.[0] || 'spot')
+    setTimeout(() => {
+      launchPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 90)
   }
 
   const handleStartRobot = async () => {
-    if (!isAdmin && !isPublicEnabled) {
-      showMsg('error', 'Les robots Binance & Bybit sont en phase de finalisation (réservée à l\'administrateur).')
+    if (!selectedAccount || !selectedRobot) return
+    const selectedAccObj = accounts.find(a => a._id === selectedAccount)
+    if (!isAdmin && !isPublicEnabled && !selectedAccObj?.isTestnet) {
+      showMsg('error', 'Les robots Binance & Bybit en réel sont réservés à l\'administrateur. Utilisez un compte Testnet pour tester gratuitement.')
       return
     }
-    if (!selectedAccount || !selectedRobot) return
     setStartLoading(true)
     try {
       const robot = robots.find(r => r.key === selectedRobot)
-      const selectedAccObj = accounts.find(a => a._id === selectedAccount)
       const payload = {
         accountId: selectedAccount,
         robotKey: selectedRobot,
@@ -249,12 +349,8 @@ export default function DashboardBinance() {
     catch (err) { showMsg('error', 'Erreur.') }
   }
 
-  const canUseRobot = (tier) => {
-    const plan = user?.subscription?.plan || 'free'
-    return (PLAN_RANK[plan] || 0) >= (PLAN_RANK[tier] || 0)
-  }
-
   const selectedRobotObj = robots.find(r => r.key === selectedRobot)
+  const selectedAccountObj = accounts.find(a => a._id === selectedAccount) || null
   const winRate = (s) => (s?.totalTrades > 0 ? ((s.wins / s.totalTrades) * 100).toFixed(0) : 0)
 
   const tabs = [
@@ -657,8 +753,11 @@ export default function DashboardBinance() {
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
               {robots.map(robot => {
                 const Icon = TIER_ICON[robot.tier] || Zap
-                const canUse = canUseRobot(robot.tier)
+                const access = getRobotAccess(robot)
+                const canUse = access.allowed
                 const isSelected = selectedRobot === robot.key
+                const mkts = Array.isArray(robot.markets) && robot.markets.length ? robot.markets : ['spot']
+                const isFuturesOnly = mkts.includes('futures') && !mkts.includes('spot')
                 return (
                   <BnCard key={robot.key} hover={canUse}
                     style={{ borderColor: isSelected ? BN.yellow : BN.border, opacity: canUse ? 1 : 0.6 }}
@@ -677,7 +776,7 @@ export default function DashboardBinance() {
                       <h3 className="font-bold mb-2" style={{ color: BN.text }}>{robot.name}</h3>
                       <div className="grid grid-cols-3 gap-2 mb-3">
                         <Metric label="Win Rate" value={robot.winRate} color={BN.green} />
-                        <Metric label="Marché" value={(robot.markets || []).join('/')} color={BN.yellow} upper />
+                        <Metric label="Marché" value={mkts.join('/')} color={isFuturesOnly && !hasConnectedFutures ? BN.sub : BN.yellow} upper />
                         <Metric label="Capital min" value={`$${robot.minCapital}`} color={BN.text} />
                       </div>
                       <div className="flex flex-wrap gap-1 mb-3">
@@ -688,7 +787,17 @@ export default function DashboardBinance() {
                         <span className="px-1.5 py-0.5 rounded text-[10px]" style={{ background: BN.surface2, color: BN.sub }}>{robot.timeframe}</span>
                       </div>
                       <div className="text-xs" style={{ color: BN.sub }}>Stratégie : <span style={{ color: BN.text }} className="font-medium">{robot.strategy}</span></div>
-                      {!canUse && <div className="mt-2 text-xs font-medium" style={{ color: BN.yellow }}>Abonnement {robot.planRequired?.toUpperCase()} requis</div>}
+                      {!canUse && (
+                        <div className="mt-2 text-xs font-medium flex items-center gap-1" style={{ color: BN.yellow }}>
+                          <Lock className="h-3 w-3 shrink-0" />
+                          <span>{access.reason}</span>
+                        </div>
+                      )}
+                      {canUse && hasActiveTestnetSpot && !isFuturesOnly && !hasConnectedFutures && mkts.includes('futures') && (
+                        <div className="mt-2 text-[11px] font-medium" style={{ color: BN.green }}>
+                          ✓ Débloqué en mode Testnet Spot
+                        </div>
+                      )}
                     </div>
                   </BnCard>
                 )
@@ -696,30 +805,69 @@ export default function DashboardBinance() {
             </div>
 
             {/* Panneau de lancement */}
+            <div ref={launchPanelRef}>
             {selectedRobot && selectedAccount && selectedRobotObj && (
               <BnCard style={{ borderColor: BN.green }}>
                 <div className="p-5">
                   <h3 className="font-semibold mb-4 text-sm" style={{ color: BN.text }}>Lancer le robot sur le compte sélectionné</h3>
                   <div className="flex items-center gap-3 mb-4 flex-wrap">
-                    {accounts.filter(a => a._id === selectedAccount).map(a => (
-                      <div key={a._id} className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm" style={{ background: BN.surface2, color: BN.text }}>
-                        <BinanceLogo size={16} /> {a.label || 'Binance'} {a.isTestnet && <span className="text-[10px]" style={{ color: BN.yellow }}>(testnet)</span>}
-                      </div>
-                    ))}
+                    {accounts.length > 1 ? (
+                      <select
+                        value={selectedAccount}
+                        onChange={(e) => {
+                          const nextAcc = accounts.find(a => a._id === e.target.value)
+                          setSelectedAccount(e.target.value)
+                          if (nextAcc && launchMarket === 'futures' && !accountHasFutures(nextAcc) && accountHasSpot(nextAcc)) {
+                            setLaunchMarket('spot')
+                          } else if (nextAcc && launchMarket === 'spot' && !accountHasSpot(nextAcc) && accountHasFutures(nextAcc)) {
+                            setLaunchMarket('futures')
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg text-sm outline-none"
+                        style={{ background: BN.surface2, color: BN.text, border: `1px solid ${BN.border}` }}
+                      >
+                        {accounts.map(a => (
+                          <option key={a._id} value={a._id}>
+                            {a.label || (a.exchange === 'bybit' ? 'Bybit' : 'Binance')} {a.isTestnet ? '(Testnet)' : '(Live)'} — {[accountHasSpot(a) ? 'Spot' : null, accountHasFutures(a) ? 'Futures' : null].filter(Boolean).join('/') || 'Compte'}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      accounts.filter(a => a._id === selectedAccount).map(a => (
+                        <div key={a._id} className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm" style={{ background: BN.surface2, color: BN.text }}>
+                          <BinanceLogo size={16} /> {a.label || 'Binance'} {a.isTestnet && <span className="text-[10px]" style={{ color: BN.yellow }}>(testnet)</span>}
+                        </div>
+                      ))
+                    )}
                     <span style={{ color: BN.sub }} className="text-sm">→</span>
                     <BnBadge color={BN.yellow}>{selectedRobotObj.name}</BnBadge>
                   </div>
 
                   <div className="mb-4">
                     <label className="text-xs mb-1.5 block" style={{ color: BN.sub }}>Marché d'exécution</label>
-                    <div className="flex gap-2">
-                      {(selectedRobotObj.markets || ['spot']).map(m => (
-                        <button key={m} type="button" onClick={() => setLaunchMarket(m)}
-                          className="px-3 py-1.5 rounded-lg text-sm capitalize transition-colors"
-                          style={{ border: `2px solid ${launchMarket === m ? BN.yellow : BN.border}`, color: launchMarket === m ? BN.yellow : BN.sub, background: launchMarket === m ? `${BN.yellow}10` : 'transparent' }}>
-                          {m}
-                        </button>
-                      ))}
+                    <div className="flex gap-2 flex-wrap">
+                      {(selectedRobotObj.markets || ['spot']).map(m => {
+                        const marketSupportedByAccount = m === 'futures'
+                          ? accountHasFutures(selectedAccountObj)
+                          : accountHasSpot(selectedAccountObj)
+                        return (
+                          <button key={m} type="button"
+                            disabled={!marketSupportedByAccount}
+                            onClick={() => marketSupportedByAccount && setLaunchMarket(m)}
+                            className="px-3 py-1.5 rounded-lg text-sm capitalize transition-colors inline-flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed"
+                            style={{
+                              border: `2px solid ${launchMarket === m ? BN.yellow : BN.border}`,
+                              color: launchMarket === m ? BN.yellow : BN.sub,
+                              background: launchMarket === m ? `${BN.yellow}10` : 'transparent',
+                            }}>
+                            {!marketSupportedByAccount && <Lock className="h-3 w-3" />}
+                            <span>{m}</span>
+                            {!marketSupportedByAccount && (
+                              <span className="text-[10px] normal-case">(compte {m === 'futures' ? 'Futures' : 'Spot'} requis)</span>
+                            )}
+                          </button>
+                        )
+                      })}
                     </div>
                   </div>
 
@@ -780,6 +928,7 @@ export default function DashboardBinance() {
                 </div>
               </BnCard>
             )}
+            </div>
 
             {(!selectedAccount || !selectedRobot) && (
               <p className="text-sm text-center" style={{ color: BN.sub }}>

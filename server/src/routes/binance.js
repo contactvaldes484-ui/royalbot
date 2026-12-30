@@ -49,8 +49,9 @@ async function enforceBinanceRobotQuota(req, res, next) {
     const settings = await fallbackStore.getSettings().catch(() => ({}));
     if (settings?.allRobotsFree) return next();
 
-    if (req.body?.binanceAccountId) {
-      const targetAcc = await BinanceAccount.findOne({ _id: req.body.binanceAccountId, user: req.user._id }).select('isTestnet').lean().catch(() => null);
+    const targetAccId = req.body?.accountId || req.body?.binanceAccountId;
+    if (targetAccId) {
+      const targetAcc = await BinanceAccount.findOne({ _id: targetAccId, user: req.user._id }).select('isTestnet').lean().catch(() => null);
       if (targetAcc?.isTestnet) return next();
     }
 
@@ -154,10 +155,35 @@ router.post('/sessions/start', authenticate, enforceBinanceRobotQuota, async (re
     const { accountId, robotKey, market, settings, risk } = req.body;
     if (!accountId || !robotKey || !market) return res.status(400).json({ error: 'accountId, robotKey, market requis.' });
 
-    const userPlan = req.user.subscription?.plan || 'free';
-    const required = ROBOT_MIN_PLAN[robotKey] || 'free';
-    if (!planCache.planMeetsTier(userPlan, required))
-      return res.status(403).json({ error: `Robot réservé au plan ${required.toUpperCase()}+.`, requiredPlan: required });
+    const binanceAcc = await BinanceAccount.findOne({ _id: accountId, user: req.user._id }).select('isTestnet permissions market').lean().catch(() => null);
+    let isTestnetAcc = Boolean(binanceAcc?.isTestnet);
+
+    if (binanceAcc) {
+      if (market === 'futures' && !binanceAcc.permissions?.futures) {
+        return res.status(400).json({
+          error: 'Votre compte Binance sélectionné ne dispose pas de la permission Futures. Connectez un compte Binance Futures (ou Testnet Futures) pour lancer ce robot en Futures.',
+        });
+      }
+      if (market === 'spot' && !binanceAcc.permissions?.spot) {
+        return res.status(400).json({
+          error: 'Votre compte Binance sélectionné ne dispose pas de la permission Spot. Connectez un compte Binance Spot (ou Testnet Spot).',
+        });
+      }
+    } else if (settings?.exchange === 'bybit') {
+      const BybitAccount = require('../models/BybitAccount');
+      const bybitAcc = await BybitAccount.findOne({ _id: accountId, user: req.user._id }).select('isTestnet').lean().catch(() => null);
+      isTestnetAcc = Boolean(bybitAcc?.isTestnet);
+    }
+
+    const platformSettings = await fallbackStore.getSettings().catch(() => ({}));
+    const bypassPlanCheck = isTestnetAcc || isUserAdminOrOwner(req.user) || Boolean(platformSettings?.allRobotsFree);
+
+    if (!bypassPlanCheck) {
+      const userPlan = req.user.subscription?.plan || 'free';
+      const required = ROBOT_MIN_PLAN[robotKey] || 'free';
+      if (!planCache.planMeetsTier(userPlan, required))
+        return res.status(403).json({ error: `Robot réservé au plan ${required.toUpperCase()}+.`, requiredPlan: required });
+    }
 
     const exists = await RobotSession.findOne({
       user: req.user._id,
