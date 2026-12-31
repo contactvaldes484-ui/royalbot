@@ -9,7 +9,17 @@ let dynamicSymbolOptions: Array<[string, string]> = [
   ['Volatility 25 Index (R_25)', 'R_25'],
   ['Volatility 10 Index (R_10)', 'R_10'],
   ['Volatility 100 (1s) (1HZ100V)', '1HZ100V'],
+  ['Volatility 75 (1s) (1HZ75V)', '1HZ75V'],
+  ['Volatility 50 (1s) (1HZ50V)', '1HZ50V'],
+  ['Volatility 25 (1s) (1HZ25V)', '1HZ25V'],
   ['Volatility 10 (1s) (1HZ10V)', '1HZ10V'],
+  ['Boom 1000 Index (BOOM1000)', 'BOOM1000'],
+  ['Crash 1000 Index (CRASH1000)', 'CRASH1000'],
+  ['Jump 10 Index (JD10)', 'JD10'],
+  ['Jump 100 Index (JD100)', 'JD100'],
+  ['EUR/USD (frxEURUSD)', 'frxEURUSD'],
+  ['GBP/USD (frxGBPUSD)', 'frxGBPUSD'],
+  ['USD/JPY (frxUSDJPY)', 'frxUSDJPY'],
 ]
 
 let dynamicMarketOptions: Array<[string, string]> = [
@@ -18,6 +28,11 @@ let dynamicMarketOptions: Array<[string, string]> = [
   ['Indices Boursiers', 'indices'],
   ['Matières Premières', 'commodities'],
 ]
+
+function safeOptionsWithValue(base: Array<[string, string]>, currentVal?: string): Array<[string, string]> {
+  if (!currentVal || base.some(([, v]) => v === currentVal)) return base
+  return [[currentVal, currentVal], ...base]
+}
 
 export function updateDynamicDerivCatalog(symbols: DerivMarketSymbol[]) {
   if (!Array.isArray(symbols) || symbols.length === 0) return
@@ -69,9 +84,9 @@ export function registerRoyalbotBlocks() {
         .appendField('1. Paramètres de Trade (Deriv SmartTrader)')
       this.appendDummyInput()
         .appendField('Marché')
-        .appendField(new Blockly.FieldDropdown(() => dynamicMarketOptions), 'MARKET')
+        .appendField(new Blockly.FieldDropdown(function (this: any) { return safeOptionsWithValue(dynamicMarketOptions, this?.getValue?.()) }), 'MARKET')
         .appendField('Actif')
-        .appendField(new Blockly.FieldDropdown(() => dynamicSymbolOptions), 'SYMBOL')
+        .appendField(new Blockly.FieldDropdown(function (this: any) { return safeOptionsWithValue(dynamicSymbolOptions, this?.getValue?.()) }), 'SYMBOL')
       this.appendDummyInput()
         .appendField('Mise')
         .appendField(new Blockly.FieldNumber(1, 0.35, 50000, 0.01), 'STAKE')
@@ -558,27 +573,34 @@ export function registerRoyalbotBlocks() {
   }
 }
 
-export const RoyalbotBlocklyTheme = Blockly.Theme.defineTheme('royalbot_theme', {
-  name: 'royalbot_theme',
-  base: Blockly.Themes.Zelos,
-  componentStyles: {
-    workspaceBackgroundColour: '#0b1120',
-    toolboxBackgroundColour: '#0f172a',
-    toolboxForegroundColour: '#e2e8f0',
-    flyoutBackgroundColour: '#131d33',
-    flyoutForegroundColour: '#f8fafc',
-    flyoutOpacity: 0.98,
-    scrollbarColour: '#334155',
-    scrollbarOpacity: 0.75,
-    insertionMarkerColour: '#22d3ee',
-    insertionMarkerOpacity: 0.5,
-  },
-  fontStyle: {
-    family: 'Inter, system-ui, sans-serif',
-    weight: '600',
-    size: 11,
-  },
-})
+let cachedTheme: Blockly.Theme | null = null
+
+export function getRoyalbotBlocklyTheme(): Blockly.Theme {
+  if (cachedTheme) return cachedTheme
+  const baseTheme = (Blockly.Themes as any)?.Zelos || (Blockly.Themes as any)?.Classic
+  cachedTheme = Blockly.Theme.defineTheme('royalbot_theme', {
+    name: 'royalbot_theme',
+    base: baseTheme,
+    componentStyles: {
+      workspaceBackgroundColour: '#0b1120',
+      toolboxBackgroundColour: '#0f172a',
+      toolboxForegroundColour: '#e2e8f0',
+      flyoutBackgroundColour: '#131d33',
+      flyoutForegroundColour: '#f8fafc',
+      flyoutOpacity: 0.98,
+      scrollbarColour: '#334155',
+      scrollbarOpacity: 0.75,
+      insertionMarkerColour: '#22d3ee',
+      insertionMarkerOpacity: 0.5,
+    },
+    fontStyle: {
+      family: 'Inter, system-ui, sans-serif',
+      weight: '600',
+      size: 11,
+    },
+  })
+  return cachedTheme
+}
 
 /**
  * Clean default Blockly workspace JSON (ready to run in Demo or Backtest immediately).
@@ -674,7 +696,9 @@ export function workspaceToXmlString(workspace: Blockly.WorkspaceSvg): string {
 }
 
 export function loadXmlIntoWorkspace(workspace: Blockly.WorkspaceSvg, xmlText: string) {
-  const dom = Blockly.utils.xml.textToDom(xmlText)
+  const parser = (Blockly.utils as any)?.xml?.textToDom || (Blockly.Xml as any)?.textToDom
+  if (!parser) throw new Error('Parseur XML Blockly indisponible.')
+  const dom = parser(xmlText)
   workspace.clear()
   Blockly.Xml.domToWorkspace(dom, workspace)
 }

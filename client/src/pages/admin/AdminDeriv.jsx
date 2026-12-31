@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Badge } from '../../components/ui/badge'
 import { adminDerivAPI, settingsAPI } from '../../lib/api'
+import useStore from '../../store/useStore'
 import RoyalbotBotBuilder from '../../components/deriv/blockly-builder/RoyalbotBotBuilder'
 import {
   Bot, Plus, ShieldCheck, Clock, CheckCircle2, XCircle, Trash2,
@@ -230,6 +231,7 @@ export default function AdminDeriv() {
       const api = (await import('../../lib/api')).default
       await api.put('/admin/settings', { derivBotBuilderEnabled: nextVal })
       setDerivBotBuilderEnabled(nextVal)
+      await useStore.getState().fetchPlatformSettings().catch(() => {})
       await loadData()
     } catch (err) {
       alert(err.response?.data?.error || err.message)
@@ -252,6 +254,7 @@ export default function AdminDeriv() {
         derivTrialDays: Number(derivTrialDays) || 7,
         derivBotBuilderEnabled,
       })
+      await useStore.getState().fetchPlatformSettings().catch(() => {})
       alert('Paramètres Deriv enregistrés !')
       await loadData()
     } catch (err) {

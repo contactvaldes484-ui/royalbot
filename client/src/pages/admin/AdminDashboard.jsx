@@ -2917,6 +2917,7 @@ export function AdminSettings() {
     ikeepayCurrency: 'XAF',
     binanceRobotsPublicEnabled: false,
     bybitRobotsPublicEnabled: false,
+    derivBotBuilderEnabled: true,
     aiScannerUrl: 'https://tradingkit.com/',
   })
   const [showSecrets, setShowSecrets] = useState({})
@@ -2987,6 +2988,7 @@ export function AdminSettings() {
             ikeepayCurrency: s.ikeepayCurrency || 'XAF',
             binanceRobotsPublicEnabled: s.binanceRobotsPublicEnabled !== undefined ? s.binanceRobotsPublicEnabled : false,
             bybitRobotsPublicEnabled: s.bybitRobotsPublicEnabled !== undefined ? s.bybitRobotsPublicEnabled : false,
+            derivBotBuilderEnabled: s.derivBotBuilderEnabled !== undefined ? s.derivBotBuilderEnabled : true,
             aiScannerUrl: s.aiScannerUrl || 'https://tradingkit.com/',
           })
         }
@@ -4008,6 +4010,41 @@ export function AdminSettings() {
                       </div>
                     </label>
                   </div>
+                </div>
+
+                {/* Activation / Désactivation du Royalbot Bot Builder (Google Blockly) chez les utilisateurs */}
+                <div className="p-4 rounded-xl bg-slate-950/70 border border-emerald-500/30 space-y-3">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <h4 className="text-sm font-bold text-emerald-300 flex items-center gap-2">
+                      <Bot className="h-4 w-4 text-emerald-400" /> Royalbot Bot Builder (Google Blockly × Deriv)
+                    </h4>
+                    <span className={`text-[10px] px-2 py-0.5 rounded font-mono font-bold border ${
+                      form.derivBotBuilderEnabled
+                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                        : 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+                    }`}>
+                      {form.derivBotBuilderEnabled ? 'ACTIF UTILISATEURS' : 'MASQUÉ UTILISATEURS'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    Activez ou désactivez l'affichage et l'accès au <strong>Royalbot Bot Builder</strong> sur le tableau de bord de tous les utilisateurs (menu latéral, onglet Deriv et accès API).
+                  </p>
+                  <label className="flex items-start gap-3 p-3 rounded-lg border border-slate-800 bg-slate-900/60 cursor-pointer hover:border-emerald-500/40 transition">
+                    <input
+                      type="checkbox"
+                      checked={form.derivBotBuilderEnabled !== false}
+                      onChange={e => update('derivBotBuilderEnabled', e.target.checked)}
+                      className="rounded accent-emerald-500 w-4 h-4 mt-0.5"
+                    />
+                    <div>
+                      <span className="text-xs font-semibold block text-white">Activer le Royalbot Bot Builder chez les utilisateurs</span>
+                      <span className="text-[11px] text-muted-foreground block mt-0.5">
+                        {form.derivBotBuilderEnabled !== false
+                          ? '✅ Visible et utilisable par tous les utilisateurs (menu Bot Builder + onglet Deriv)'
+                          : '🔒 Totalement masqué et bloqué pour les utilisateurs (seul l\'administrateur y a accès)'}
+                      </span>
+                    </div>
+                  </label>
                 </div>
 
                 {/* Configuration du Scanner IA */}

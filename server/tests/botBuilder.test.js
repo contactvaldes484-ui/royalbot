@@ -324,4 +324,21 @@ describe('Royalbot Bot Builder — Frontend Google Blockly Integration Checks', 
     assert.ok(uiSrc.includes('realRiskAccepted'), 'Missing Real Mode explicit confirmation checkbox');
     assert.ok(uiSrc.includes('Simulation Historique'), 'Missing Historical Simulation distinction');
   });
+
+  it('enforces admin activation/deactivation of Royalbot Bot Builder across UI, routes, and API', () => {
+    const adminDash = fs.readFileSync(path.join(__dirname, '../../client/src/pages/admin/AdminDashboard.jsx'), 'utf8');
+    assert.ok(adminDash.includes('Activer le Royalbot Bot Builder chez les utilisateurs'), 'Admin Settings missing Bot Builder toggle');
+
+    const adminDeriv = fs.readFileSync(path.join(__dirname, '../../client/src/pages/admin/AdminDeriv.jsx'), 'utf8');
+    assert.ok(adminDeriv.includes('handleQuickToggleBotBuilder') && adminDeriv.includes('fetchPlatformSettings'), 'AdminDeriv missing 1-click toggle + store sync');
+
+    const layout = fs.readFileSync(path.join(__dirname, '../../client/src/components/layout/DashboardLayout.jsx'), 'utf8');
+    assert.ok(layout.includes("platformSettings?.derivBotBuilderEnabled !== false"), 'DashboardLayout must hide Bot Builder menu when disabled');
+
+    const pageGuard = fs.readFileSync(path.join(__dirname, '../../client/src/pages/dashboard/DashboardBotBuilder.tsx'), 'utf8');
+    assert.ok(pageGuard.includes('Navigate to="/dashboard/deriv"'), 'DashboardBotBuilder must redirect non-admin users when disabled');
+
+    const apiRoute = fs.readFileSync(path.join(__dirname, '../src/routes/botBuilder.js'), 'utf8');
+    assert.ok(apiRoute.includes('ensureBotBuilderEnabled') && apiRoute.includes('derivBotBuilderEnabled === false'), 'API must enforce 403 when disabled for non-admins');
+  });
 });

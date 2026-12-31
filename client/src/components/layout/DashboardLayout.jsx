@@ -16,7 +16,7 @@ import {
 export default function DashboardLayout() {
   const [collapsed, setCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const { user, isAuthenticated, logout, theme, toggleTheme, language, toggleLanguage, platformSettings } = useStore()
+  const { user, isAuthenticated, logout, theme, toggleTheme, language, toggleLanguage, platformSettings, fetchPlatformSettings } = useStore()
   const location = useLocation()
   const navigate = useNavigate()
   const loggedOutRef = useRef(false)
@@ -27,8 +27,9 @@ export default function DashboardLayout() {
     if (isAuthenticated) {
       loggedOutRef.current = false
       sessionStorage.removeItem('royalbot_logged_out')
+      fetchPlatformSettings?.()
     }
-  }, [isAuthenticated])
+  }, [isAuthenticated, location.pathname])
 
   // Suivi automatique des fonctionnalités parcourues + présence en ligne temps réel
   useEffect(() => {

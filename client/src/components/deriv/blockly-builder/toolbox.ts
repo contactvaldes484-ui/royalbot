@@ -69,7 +69,7 @@ export function buildBlocklyToolbox(supportedContractTypes: string[] = []) {
         colour: '#0284c7',
         contents: [
           { kind: 'block', type: 'controls_if' },
-          { kind: 'block', type: 'controls_ifelse' },
+          { kind: 'block', type: 'controls_if', extraState: { hasElse: true } },
           { kind: 'block', type: 'logic_compare' },
           { kind: 'block', type: 'logic_operation' },
           { kind: 'block', type: 'logic_negate' },

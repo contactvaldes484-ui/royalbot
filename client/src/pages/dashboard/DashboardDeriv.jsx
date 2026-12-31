@@ -82,7 +82,13 @@ export default function DashboardDeriv() {
   const selectedAccount = accounts.find(a => a._id === selectedAccountId) || accounts[0]
   const isOwner = user?.email?.toLowerCase().trim() === 'valdeslando15@gmail.com'
   const isAdmin = isOwner || user?.role === 'admin' || user?.role === 'super_admin'
-  const isBotBuilderVisible = settings?.derivBotBuilderEnabled !== false
+  const isBotBuilderVisible = isAdmin || settings?.derivBotBuilderEnabled !== false
+
+  useEffect(() => {
+    if (!isBotBuilderVisible && activeTab === 'builder') {
+      setActiveTab('manual')
+    }
+  }, [isBotBuilderVisible, activeTab])
   const liveTradesRef = useRef(null)
   const hasActivePaidPlanCatalog =
     settings?.subscriptionsEnabled !== false &&
