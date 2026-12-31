@@ -1,8 +1,7 @@
 import * as Blockly from 'blockly'
 import type { DerivMarketSymbol } from './types'
 
-// Dynamic market/symbol catalog hydrated from official Deriv API (`active_symbols`)
-let dynamicSymbolOptions: Array<[string, string]> = [
+const DEFAULT_SYMBOL_OPTIONS: Array<[string, string]> = [
   ['Volatility 100 Index (R_100)', 'R_100'],
   ['Volatility 75 Index (R_75)', 'R_75'],
   ['Volatility 50 Index (R_50)', 'R_50'],
@@ -22,33 +21,77 @@ let dynamicSymbolOptions: Array<[string, string]> = [
   ['USD/JPY (frxUSDJPY)', 'frxUSDJPY'],
 ]
 
-let dynamicMarketOptions: Array<[string, string]> = [
+const DEFAULT_MARKET_OPTIONS: Array<[string, string]> = [
   ['Indices Synthétiques', 'synthetic_index'],
   ['Forex (SmartTrader)', 'forex'],
   ['Indices Boursiers', 'indices'],
   ['Matières Premières', 'commodities'],
 ]
 
-function safeOptionsWithValue(base: Array<[string, string]>, currentVal?: string): Array<[string, string]> {
-  if (!currentVal || base.some(([, v]) => v === currentVal)) return base
-  return [[currentVal, currentVal], ...base]
+// Dynamic market/symbol catalog hydrated from official Deriv API (`active_symbols`)
+let dynamicSymbolOptions: Array<[string, string]> = [...DEFAULT_SYMBOL_OPTIONS]
+let dynamicMarketOptions: Array<[string, string]> = [...DEFAULT_MARKET_OPTIONS]
+
+function sanitizeDropdownOptions(
+  opts: Array<[any, any]>,
+  fallback: Array<[string, string]>
+): Array<[string, string]> {
+  const seen = new Set<string>()
+  const clean: Array<[string, string]> = []
+  for (const item of opts || []) {
+    if (!Array.isArray(item) || item.length < 2) continue
+    const label = typeof item[0] === 'string' ? item[0].trim() : ''
+    const value = typeof item[1] === 'string' ? item[1].trim() : ''
+    if (!label || !value || seen.has(value)) continue
+    seen.add(value)
+    clean.push([label, value])
+  }
+  return clean.length > 0 ? clean : [...fallback]
+}
+
+function safeOptionsWithValue(
+  base: Array<[string, string]>,
+  currentVal: unknown,
+  fallback: Array<[string, string]>
+): Array<[string, string]> {
+  const cleanBase = sanitizeDropdownOptions(base, fallback)
+  const val = typeof currentVal === 'string' ? currentVal.trim() : ''
+  if (!val || cleanBase.some(([, v]) => v === val)) return cleanBase
+  return [[val, val], ...cleanBase]
 }
 
 export function updateDynamicDerivCatalog(symbols: DerivMarketSymbol[]) {
   if (!Array.isArray(symbols) || symbols.length === 0) return
   const seenMarkets = new Map<string, string>()
   const nextSyms: Array<[string, string]> = []
-  for (const s of symbols) {
-    if (s.market && !seenMarkets.has(s.market)) {
-      seenMarkets.set(s.market, s.marketDisplay || s.market)
+  for (const raw of symbols as any[]) {
+    if (!raw || typeof raw !== 'object') continue
+    const symCode = typeof (raw.symbol || raw.underlying_symbol) === 'string'
+      ? String(raw.symbol || raw.underlying_symbol).trim()
+      : ''
+    const dispName = typeof (raw.displayName || raw.display_name) === 'string'
+      ? String(raw.displayName || raw.display_name).trim()
+      : symCode
+    const mktCode = typeof raw.market === 'string' ? raw.market.trim() : ''
+    const mktDisp = typeof (raw.marketDisplay || raw.market_display_name) === 'string'
+      ? String(raw.marketDisplay || raw.market_display_name).trim()
+      : mktCode
+
+    if (mktCode && mktDisp && !seenMarkets.has(mktCode)) {
+      seenMarkets.set(mktCode, mktDisp)
     }
-    nextSyms.push([`${s.displayName} (${s.symbol})`, s.symbol])
+    if (symCode) {
+      nextSyms.push([dispName ? `${dispName} (${symCode})` : symCode, symCode])
+    }
   }
   if (seenMarkets.size > 0) {
-    dynamicMarketOptions = Array.from(seenMarkets.entries()).map(([val, label]) => [label, val])
+    dynamicMarketOptions = sanitizeDropdownOptions(
+      Array.from(seenMarkets.entries()).map(([val, label]) => [label, val]),
+      DEFAULT_MARKET_OPTIONS
+    )
   }
   if (nextSyms.length > 0) {
-    dynamicSymbolOptions = nextSyms
+    dynamicSymbolOptions = sanitizeDropdownOptions(nextSyms, DEFAULT_SYMBOL_OPTIONS)
   }
 }
 
@@ -84,9 +127,9 @@ export function registerRoyalbotBlocks() {
         .appendField('1. Paramètres de Trade (Deriv SmartTrader)')
       this.appendDummyInput()
         .appendField('Marché')
-        .appendField(new Blockly.FieldDropdown(function (this: any) { return safeOptionsWithValue(dynamicMarketOptions, this?.getValue?.()) }), 'MARKET')
+        .appendField(new Blockly.FieldDropdown(function (this: any) { return safeOptionsWithValue(dynamicMarketOptions, this?.getValue?.(), DEFAULT_MARKET_OPTIONS) }), 'MARKET')
         .appendField('Actif')
-        .appendField(new Blockly.FieldDropdown(function (this: any) { return safeOptionsWithValue(dynamicSymbolOptions, this?.getValue?.()) }), 'SYMBOL')
+        .appendField(new Blockly.FieldDropdown(function (this: any) { return safeOptionsWithValue(dynamicSymbolOptions, this?.getValue?.(), DEFAULT_SYMBOL_OPTIONS) }), 'SYMBOL')
       this.appendDummyInput()
         .appendField('Mise')
         .appendField(new Blockly.FieldNumber(1, 0.35, 50000, 0.01), 'STAKE')
@@ -111,7 +154,7 @@ export function registerRoyalbotBlocks() {
     init() {
       this.appendDummyInput()
         .appendField('Marché Deriv')
-        .appendField(new Blockly.FieldDropdown(() => dynamicMarketOptions), 'MARKET')
+        .appendField(new Blockly.FieldDropdown(function (this: any) { return safeOptionsWithValue(dynamicMarketOptions, this?.getValue?.(), DEFAULT_MARKET_OPTIONS) }), 'MARKET')
       this.setPreviousStatement(true, null)
       this.setNextStatement(true, null)
       this.setColour('#334155')
@@ -123,7 +166,7 @@ export function registerRoyalbotBlocks() {
     init() {
       this.appendDummyInput()
         .appendField('Symbole Deriv')
-        .appendField(new Blockly.FieldDropdown(() => dynamicSymbolOptions), 'SYMBOL')
+        .appendField(new Blockly.FieldDropdown(function (this: any) { return safeOptionsWithValue(dynamicSymbolOptions, this?.getValue?.(), DEFAULT_SYMBOL_OPTIONS) }), 'SYMBOL')
       this.setPreviousStatement(true, null)
       this.setNextStatement(true, null)
       this.setColour('#334155')

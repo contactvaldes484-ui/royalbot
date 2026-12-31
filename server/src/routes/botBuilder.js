@@ -43,19 +43,26 @@ router.get('/markets', async (req, res) => {
   try {
     const raw = await ds.getActiveSymbolsFull();
     // Filter strictly to Deriv SmartTrader-supported markets (Synthetic Indices + supported SmartTrader Forex/Commodities/Indices)
+    // Compatible with both legacy v3 (`symbol`) and Deriv Options v1 (`underlying_symbol`) field names
     const allowedMarkets = new Set(['synthetic_index', 'forex', 'indices', 'commodities']);
-    const symbols = (raw || [])
-      .filter((s) => allowedMarkets.has(String(s.market || '').toLowerCase()) && s.exchange_is_open !== 0)
-      .map((s) => ({
-        symbol: s.symbol,
-        displayName: s.display_name || s.symbol,
-        market: s.market,
-        marketDisplay: s.market_display_name || s.market,
-        submarket: s.submarket,
-        submarketDisplay: s.submarket_display_name || s.submarket,
+    const seen = new Set();
+    const symbols = [];
+    for (const s of raw || []) {
+      const symCode = String(s.symbol || s.underlying_symbol || '').trim();
+      const mkt = String(s.market || '').trim().toLowerCase();
+      if (!symCode || !allowedMarkets.has(mkt) || s.exchange_is_open === 0 || seen.has(symCode)) continue;
+      seen.add(symCode);
+      symbols.push({
+        symbol: symCode,
+        displayName: String(s.display_name || s.underlying_symbol_display_name || symCode).trim(),
+        market: mkt,
+        marketDisplay: String(s.market_display_name || mkt).trim(),
+        submarket: String(s.submarket || '').trim(),
+        submarketDisplay: String(s.submarket_display_name || s.submarket || '').trim(),
         pip: s.pip,
         isTradingSuspended: Boolean(s.is_trading_suspended),
-      }));
+      });
+    }
 
     // Group markets for dynamic dropdowns
     const grouped = {};
