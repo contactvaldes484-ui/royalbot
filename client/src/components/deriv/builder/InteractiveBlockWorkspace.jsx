@@ -107,6 +107,44 @@ function PillSelect({ value, onChange, options, disabled, style }) {
   )
 }
 
+function containsBlockId(node, targetId) {
+  if (!node || !targetId) return false
+  if (node.id === targetId) return true
+  for (const v of Object.values(node.inputs || {})) {
+    if (v && containsBlockId(v, targetId)) return true
+  }
+  for (const s of Object.values(node.stacks || {})) {
+    if (Array.isArray(s) && s.some((child) => containsBlockId(child, targetId))) return true
+  }
+  return false
+}
+
+function getFirstEmptySocketKey(blk) {
+  if (!blk) return null
+  const preferredOrder = ['IF0', 'A', 'BOOL', 'VALUE', 'TEXT', 'NUM', 'LIST', 'B', 'CONDITION', 'ITEM', 'MESSAGE']
+  const inputs = blk.inputs || {}
+  for (const k of preferredOrder) {
+    if (Object.prototype.hasOwnProperty.call(inputs, k) && !inputs[k]) return k
+  }
+  for (const [k, v] of Object.entries(inputs)) {
+    if (!v) return k
+  }
+  if (blk.type === 'controls_if') return 'IF0'
+  if (blk.type === 'logic_compare' || blk.type === 'logic_operation' || blk.type === 'math_arithmetic') return 'A'
+  if (blk.type === 'logic_negate') return 'BOOL'
+  if (blk.type === 'text_print') return 'TEXT'
+  if (blk.type === 'variables_set') return 'VALUE'
+  return null
+}
+
+const ROOT_SLOT_LABELS = {
+  runOnce: '(1) Run Once at Start',
+  tradeOptions: '(1) Define Trade Options',
+  beforePurchase: '(2) Before Purchase',
+  duringPurchase: '(3) During Purchase',
+  afterPurchase: '(4) After Purchase',
+}
+
 export default function InteractiveBlockWorkspace({
   ast,
   onChangeAst,
@@ -119,12 +157,36 @@ export default function InteractiveBlockWorkspace({
   onSearchBlockChange,
 }) {
   const [expandedNodes, setExpandedNodes] = useState({ advanced: false, elements: false, el_during: false })
-  const [activeCat, setActiveCat] = useState(null)
+  const [activeCat, setActiveCat] = useState('logic')
   const [selectedSlotKey, setSelectedSlotKey] = useState('beforePurchase')
+  const [snapTarget, setSnapTarget] = useState(null) // { kind: 'socket'|'subStack'|'rootStack', parentId?, inputKey?, subKey?, rootKey?, label }
+  const [draggingMeta, setDraggingMeta] = useState(null) // { kind, type }
+  const [snapNotice, setSnapNotice] = useState('')
   const [newVarInput, setNewVarInput] = useState('')
   const [showNewVarBox, setShowNewVarBox] = useState(false)
   const [mutatorBlockId, setMutatorBlockId] = useState(null)
   const dragPayloadRef = useRef(null)
+
+  const notifySnap = (msg) => {
+    setSnapNotice(msg)
+    setTimeout(() => setSnapNotice((cur) => (cur === msg ? '' : cur)), 3200)
+  }
+
+  const startBlockDrag = (e, payload, kind) => {
+    if (!canEdit) return
+    e.stopPropagation()
+    dragPayloadRef.current = payload
+    setDraggingMeta({ kind: kind || payload.kind || 'statement', type: payload.type || '' })
+    try {
+      e.dataTransfer.effectAllowed = 'copyMove'
+      e.dataTransfer.setData('application/x-royalbot-block', JSON.stringify(payload))
+      e.dataTransfer.setData('text/plain', payload.type || payload.blockId || 'block')
+    } catch (_) {}
+  }
+
+  const endBlockDrag = () => {
+    setDraggingMeta(null)
+  }
 
   const variablesList = ast?.variables?.length ? ast.variables : ['smartRisk', 'item', 'i']
   const customFunctions = (ast?.floatingBlocks || [])
@@ -151,12 +213,19 @@ export default function InteractiveBlockWorkspace({
 
   const deleteBlock = (blockId) => {
     if (!canEdit) return
+    if (snapTarget?.parentId === blockId) setSnapTarget(null)
     const { nextAst } = findAndRemoveBlock(ast, blockId)
     onChangeAst(nextAst)
   }
 
-  const getDraggedBlock = () => {
-    const p = dragPayloadRef.current
+  const getDraggedBlock = (e) => {
+    let p = dragPayloadRef.current
+    if (!p && e?.dataTransfer) {
+      try {
+        const raw = e.dataTransfer.getData('application/x-royalbot-block')
+        if (raw) p = JSON.parse(raw)
+      } catch (_) {}
+    }
     if (!p) return null
     if (p.source === 'flyout') {
       return { block: createBlock(p.type, p.overrides), fromAst: false }
@@ -167,10 +236,54 @@ export default function InteractiveBlockWorkspace({
     return null
   }
 
-  const dropIntoValueSocket = (parentId, inputKey) => {
+  const attachValueNodeToSocket = (workingAst, parentId, inputKey, node) => {
+    const attach = (b) => {
+      if (b.id !== parentId) return b
+      const existing = b.inputs?.[inputKey] || null
+      let finalNode = node
+      // Smart wrap: if dropping an operator (=, and, +, not) onto an occupied value socket, keep the existing value inside A/BOOL!
+      if (existing && existing.id !== node.id) {
+        if (['logic_compare', 'logic_operation', 'math_arithmetic'].includes(node.type) && !node.inputs?.A) {
+          finalNode = { ...node, inputs: { ...(node.inputs || {}), A: existing } }
+        } else if (node.type === 'logic_negate' && !node.inputs?.BOOL) {
+          finalNode = { ...node, inputs: { ...(node.inputs || {}), BOOL: existing } }
+        }
+      }
+      return { ...b, inputs: { ...(b.inputs || {}), [inputKey]: finalNode } }
+    }
+    return {
+      ...workingAst,
+      runOnce: mapBlockInList(workingAst.runOnce, attach),
+      tradeOptions: mapBlockInList(workingAst.tradeOptions, attach),
+      beforePurchase: mapBlockInList(workingAst.beforePurchase, attach),
+      duringPurchase: mapBlockInList(workingAst.duringPurchase, attach),
+      afterPurchase: mapBlockInList(workingAst.afterPurchase, attach),
+      floatingBlocks: mapBlockInList(workingAst.floatingBlocks, attach),
+    }
+  }
+
+  const attachStatementNodeToSubStack = (workingAst, parentId, subStackKey, node) => {
+    const attach = (b) => {
+      if (b.id !== parentId) return b
+      const cur = Array.isArray(b.stacks?.[subStackKey]) ? b.stacks[subStackKey] : []
+      return { ...b, stacks: { ...(b.stacks || {}), [subStackKey]: [...cur, node] } }
+    }
+    return {
+      ...workingAst,
+      runOnce: mapBlockInList(workingAst.runOnce, attach),
+      tradeOptions: mapBlockInList(workingAst.tradeOptions, attach),
+      beforePurchase: mapBlockInList(workingAst.beforePurchase, attach),
+      duringPurchase: mapBlockInList(workingAst.duringPurchase, attach),
+      afterPurchase: mapBlockInList(workingAst.afterPurchase, attach),
+      floatingBlocks: mapBlockInList(workingAst.floatingBlocks, attach),
+    }
+  }
+
+  const dropIntoValueSocket = (parentId, inputKey, e = null) => {
     if (!canEdit) return
-    const dragged = getDraggedBlock()
+    const dragged = getDraggedBlock(e)
     dragPayloadRef.current = null
+    setDraggingMeta(null)
     if (!dragged) return
 
     let workingAst = ast
@@ -179,27 +292,29 @@ export default function InteractiveBlockWorkspace({
       if (dragged.blockId === parentId) return
       const res = findAndRemoveBlock(ast, dragged.blockId)
       if (!res.removed) return
+      if (containsBlockId(res.removed, parentId)) return
       workingAst = res.nextAst
       node = res.removed
     }
-    if (node.kind !== 'value') return
+    if (node.kind !== 'value') {
+      notifySnap('Ce connecteur attend un bloc Valeur / Condition (ex: =, and, not, true, RSI, nombre, texte).')
+      return
+    }
 
-    const attach = (b) => (b.id === parentId ? { ...b, inputs: { ...(b.inputs || {}), [inputKey]: node } } : b)
-    onChangeAst({
-      ...workingAst,
-      runOnce: mapBlockInList(workingAst.runOnce, attach),
-      tradeOptions: mapBlockInList(workingAst.tradeOptions, attach),
-      beforePurchase: mapBlockInList(workingAst.beforePurchase, attach),
-      duringPurchase: mapBlockInList(workingAst.duringPurchase, attach),
-      afterPurchase: mapBlockInList(workingAst.afterPurchase, attach),
-      floatingBlocks: mapBlockInList(workingAst.floatingBlocks, attach),
-    })
+    onChangeAst(attachValueNodeToSocket(workingAst, parentId, inputKey, node))
+    const nextSock = getFirstEmptySocketKey(node)
+    if (nextSock) {
+      setSnapTarget({ kind: 'socket', parentId: node.id, inputKey: nextSock, label: `${node.type} → ${nextSock}` })
+    } else {
+      setSnapTarget(null)
+    }
   }
 
-  const dropIntoRootStack = (stackKey, insertIdx = null) => {
+  const dropIntoRootStack = (stackKey, insertIdx = null, e = null) => {
     if (!canEdit) return
-    const dragged = getDraggedBlock()
+    const dragged = getDraggedBlock(e)
     dragPayloadRef.current = null
+    setDraggingMeta(null)
     if (!dragged) return
 
     let workingAst = ast
@@ -211,7 +326,10 @@ export default function InteractiveBlockWorkspace({
       node = res.removed
     }
     if (stackKey === 'skills') {
-      if (node.kind !== 'skill') return
+      if (node.kind !== 'skill') {
+        notifySnap('Glissez un bloc de la catégorie Skills dans cet emplacement.')
+        return
+      }
       const exists = (workingAst.skills || []).some((s) => s.type === node.type)
       if (exists) return
       onChangeAst({ ...workingAst, skills: [...(workingAst.skills || []), node] })
@@ -221,17 +339,26 @@ export default function InteractiveBlockWorkspace({
       onChangeAst({ ...workingAst, floatingBlocks: [...(workingAst.floatingBlocks || []), node] })
       return
     }
-    if (node.kind !== 'statement') return
+    if (node.kind === 'value') {
+      // Auto-wrap value dropped into a statement container so it's never lost!
+      const isCondition = ['logic_compare', 'logic_operation', 'logic_negate', 'logic_boolean', 'logic_ternary'].includes(node.type)
+      node = isCondition
+        ? createBlock('controls_if', { IF0: node })
+        : createBlock('variables_set', { VAR: variablesList[1] || 'item', VALUE: node })
+    } else if (node.kind !== 'statement') {
+      return
+    }
     const arr = [...(workingAst[stackKey] || [])]
     if (insertIdx === null || insertIdx >= arr.length) arr.push(node)
     else arr.splice(Math.max(0, insertIdx), 0, node)
     onChangeAst({ ...workingAst, [stackKey]: arr })
   }
 
-  const dropIntoBlockStack = (parentId, subStackKey) => {
+  const dropIntoBlockStack = (parentId, subStackKey, e = null) => {
     if (!canEdit) return
-    const dragged = getDraggedBlock()
+    const dragged = getDraggedBlock(e)
     dragPayloadRef.current = null
+    setDraggingMeta(null)
     if (!dragged) return
 
     let workingAst = ast
@@ -240,24 +367,19 @@ export default function InteractiveBlockWorkspace({
       if (dragged.blockId === parentId) return
       const res = findAndRemoveBlock(ast, dragged.blockId)
       if (!res.removed) return
+      if (containsBlockId(res.removed, parentId)) return
       workingAst = res.nextAst
       node = res.removed
     }
-    if (node.kind !== 'statement') return
-    const attach = (b) => {
-      if (b.id !== parentId) return b
-      const cur = Array.isArray(b.stacks?.[subStackKey]) ? b.stacks[subStackKey] : []
-      return { ...b, stacks: { ...(b.stacks || {}), [subStackKey]: [...cur, node] } }
+    if (node.kind === 'value') {
+      const isCondition = ['logic_compare', 'logic_operation', 'logic_negate', 'logic_boolean', 'logic_ternary'].includes(node.type)
+      node = isCondition
+        ? createBlock('controls_if', { IF0: node })
+        : createBlock('variables_set', { VAR: variablesList[1] || 'item', VALUE: node })
+    } else if (node.kind !== 'statement') {
+      return
     }
-    onChangeAst({
-      ...workingAst,
-      runOnce: mapBlockInList(workingAst.runOnce, attach),
-      tradeOptions: mapBlockInList(workingAst.tradeOptions, attach),
-      beforePurchase: mapBlockInList(workingAst.beforePurchase, attach),
-      duringPurchase: mapBlockInList(workingAst.duringPurchase, attach),
-      afterPurchase: mapBlockInList(workingAst.afterPurchase, attach),
-      floatingBlocks: mapBlockInList(workingAst.floatingBlocks, attach),
-    })
+    onChangeAst(attachStatementNodeToSubStack(workingAst, parentId, subStackKey, node))
   }
 
   const quickInsertFromFlyout = (item) => {
@@ -273,6 +395,47 @@ export default function InteractiveBlockWorkspace({
       }
       return
     }
+
+    // 1. If a specific Value Socket is selected (Click-to-Snap), plug value blocks straight into it!
+    if (snapTarget?.kind === 'socket') {
+      if (node.kind === 'value') {
+        onChangeAst(attachValueNodeToSocket(ast, snapTarget.parentId, snapTarget.inputKey, node))
+        const nextSock = getFirstEmptySocketKey(node)
+        if (nextSock) {
+          setSnapTarget({ kind: 'socket', parentId: node.id, inputKey: nextSock, label: `${node.type} → ${nextSock}` })
+        } else {
+          setSnapTarget(null)
+        }
+        return
+      }
+      notifySnap('Emplacement Valeur sélectionné : choisissez un bloc valeur/condition (ex: =, and, true, RSI) ou annulez la cible.')
+      return
+    }
+
+    // 2. If a nested Statement Stack (ex: if → do / else / loop) is selected, nest directly inside!
+    if (snapTarget?.kind === 'subStack') {
+      let toInsert = node
+      if (node.kind === 'value') {
+        const isCond = ['logic_compare', 'logic_operation', 'logic_negate', 'logic_boolean', 'logic_ternary'].includes(node.type)
+        toInsert = isCond
+          ? createBlock('controls_if', { IF0: node })
+          : createBlock('variables_set', { VAR: variablesList[1] || 'item', VALUE: node })
+      }
+      onChangeAst(attachStatementNodeToSubStack(ast, snapTarget.parentId, snapTarget.subKey, toInsert))
+      const firstSock = getFirstEmptySocketKey(toInsert)
+      if (firstSock) {
+        setSnapTarget({ kind: 'socket', parentId: toInsert.id, inputKey: firstSock, label: `${toInsert.type} → ${firstSock}` })
+      }
+      return
+    }
+
+    // 3. Otherwise insert into selected root container (1, 2, 3, or 4)
+    const targetRoot = snapTarget?.kind === 'rootStack'
+      ? snapTarget.rootKey
+      : (['runOnce', 'tradeOptions', 'beforePurchase', 'duringPurchase', 'afterPurchase'].includes(selectedSlotKey)
+        ? selectedSlotKey
+        : 'beforePurchase')
+
     if (node.kind === 'statement') {
       if (['form_field', 'form_separator', 'form_text', 'form_alert'].includes(node.type)) {
         const hasFormContainer = (ast.floatingBlocks || []).some((b) => b.type === 'form_builder_container')
@@ -288,17 +451,21 @@ export default function InteractiveBlockWorkspace({
           return
         }
       }
-      const target = ['runOnce', 'tradeOptions', 'beforePurchase', 'duringPurchase', 'afterPurchase'].includes(selectedSlotKey)
-        ? selectedSlotKey
-        : 'beforePurchase'
-      onChangeAst({ ...ast, [target]: [...(ast[target] || []), node] })
+      onChangeAst({ ...ast, [targetRoot]: [...(ast[targetRoot] || []), node] })
+      const firstSock = getFirstEmptySocketKey(node)
+      if (firstSock) {
+        setSnapTarget({ kind: 'socket', parentId: node.id, inputKey: firstSock, label: `${node.type} → ${firstSock}` })
+      }
     } else {
-      // Wrap value expression nicely into print/variable set if clicked directly
-      const wrapped = createBlock('variables_set', { VAR: variablesList[1] || 'item', VALUE: node })
-      const target = ['runOnce', 'tradeOptions', 'beforePurchase', 'duringPurchase', 'afterPurchase'].includes(selectedSlotKey)
-        ? selectedSlotKey
-        : 'beforePurchase'
-      onChangeAst({ ...ast, [target]: [...(ast[target] || []), wrapped] })
+      const isCond = ['logic_compare', 'logic_operation', 'logic_negate', 'logic_boolean', 'logic_ternary'].includes(node.type)
+      const wrapped = isCond
+        ? createBlock('controls_if', { IF0: node })
+        : createBlock('variables_set', { VAR: variablesList[1] || 'item', VALUE: node })
+      onChangeAst({ ...ast, [targetRoot]: [...(ast[targetRoot] || []), wrapped] })
+      const firstSock = getFirstEmptySocketKey(node)
+      if (firstSock) {
+        setSnapTarget({ kind: 'socket', parentId: node.id, inputKey: firstSock, label: `${node.type} → ${firstSock}` })
+      }
     }
   }
 
@@ -312,13 +479,18 @@ export default function InteractiveBlockWorkspace({
     onChangeAst({ ...ast, [stackKey]: arr })
   }
 
-  // Value socket component (accepts drag-and-drop of value blocks)
+  // Value socket component (supports BOTH Drag-and-Drop AND Click-to-Snap nesting!)
   const ValueSocket = ({ parentId, inputKey, valueBlock, placeholder = '' }) => {
     const [over, setOver] = useState(false)
+    const isTargeted = snapTarget?.kind === 'socket' && snapTarget.parentId === parentId && snapTarget.inputKey === inputKey
+    const isValueDragging = draggingMeta?.kind === 'value'
+
     if (valueBlock) {
       return (
         <div
-          className={`inline-flex items-center rounded transition ${over ? 'ring-2 ring-amber-300' : ''}`}
+          className={`inline-flex items-center rounded transition ${
+            over ? 'ring-2 ring-amber-400 scale-[1.03]' : isTargeted ? 'ring-2 ring-emerald-400' : isValueDragging ? 'ring-1 ring-amber-300/80' : ''
+          }`}
           onDragOver={(e) => {
             if (!canEdit) return
             e.preventDefault()
@@ -330,7 +502,7 @@ export default function InteractiveBlockWorkspace({
             e.preventDefault()
             e.stopPropagation()
             setOver(false)
-            dropIntoValueSocket(parentId, inputKey)
+            dropIntoValueSocket(parentId, inputKey, e)
           }}
         >
           {renderBlockNode(valueBlock, { isNestedValue: true })}
@@ -339,7 +511,18 @@ export default function InteractiveBlockWorkspace({
     }
 
     return (
-      <div
+      <button
+        type="button"
+        disabled={!canEdit}
+        onClick={(e) => {
+          if (!canEdit) return
+          e.stopPropagation()
+          setSnapTarget((cur) =>
+            cur?.kind === 'socket' && cur.parentId === parentId && cur.inputKey === inputKey
+              ? null
+              : { kind: 'socket', parentId, inputKey, label: `Connecteur ${inputKey}` }
+          )
+        }}
         onDragOver={(e) => {
           if (!canEdit) return
           e.preventDefault()
@@ -351,23 +534,46 @@ export default function InteractiveBlockWorkspace({
           e.preventDefault()
           e.stopPropagation()
           setOver(false)
-          dropIntoValueSocket(parentId, inputKey)
+          dropIntoValueSocket(parentId, inputKey, e)
         }}
-        title={canEdit ? 'Glissez un bloc valeur ici' : ''}
-        className={`inline-flex items-center justify-center min-w-[26px] h-[22px] px-1.5 rounded bg-white/95 border border-slate-300 shadow-inner text-[10px] text-slate-400 font-mono transition ${
-          over ? 'ring-2 ring-amber-400 bg-amber-50 scale-105' : ''
-        }`}
+        title={canEdit ? 'Glissez un bloc valeur ici OU cliquez puis sélectionnez un bloc à gauche' : ''}
+        className={`inline-flex items-center justify-center min-w-[34px] h-[24px] px-1.5 rounded border shadow-inner text-[10px] font-mono transition ${
+          over
+            ? 'ring-2 ring-amber-400 bg-amber-100 border-amber-400 text-amber-900 scale-105'
+            : isTargeted
+            ? 'ring-2 ring-emerald-400 bg-emerald-50 border-emerald-500 text-emerald-700 animate-pulse'
+            : isValueDragging
+            ? 'ring-2 ring-emerald-400/75 bg-emerald-50/90 border-emerald-400 text-emerald-700'
+            : 'bg-white/95 border-slate-300 text-slate-400 hover:border-emerald-400 hover:text-emerald-600'
+        } ${canEdit ? 'cursor-pointer' : 'cursor-default'}`}
       >
-        {placeholder || ' '}
-      </div>
+        {placeholder || (canEdit ? '+' : ' ')}
+      </button>
     )
   }
 
-  // Statement Stack Dropzone
-  const StackDropzone = ({ blocks, onDropBlock, rootKey = null, parentId = null, subKey = null, emptyLabel = 'Drop blocks here' }) => {
+  // Statement Stack Dropzone (supports BOTH Drag-and-Drop AND Click-to-Snap into do / else / loops / root!)
+  const StackDropzone = ({ blocks, onDropBlock, rootKey = null, parentId = null, subKey = null, emptyLabel = 'Glissez un bloc ici ou cliquez pour cibler' }) => {
     const [over, setOver] = useState(false)
+    const isTargeted =
+      (rootKey && snapTarget?.kind === 'rootStack' && snapTarget.rootKey === rootKey) ||
+      (parentId && subKey && snapTarget?.kind === 'subStack' && snapTarget.parentId === parentId && snapTarget.subKey === subKey)
+    const isStmtDragging = draggingMeta?.kind === 'statement'
+
+    const selectThisStack = (e) => {
+      if (!canEdit) return
+      e.stopPropagation()
+      if (parentId && subKey) {
+        setSnapTarget({ kind: 'subStack', parentId, subKey, label: `Bloc interne (${subKey})` })
+      } else if (rootKey) {
+        setSelectedSlotKey(rootKey)
+        setSnapTarget({ kind: 'rootStack', rootKey, label: ROOT_SLOT_LABELS[rootKey] || rootKey })
+      }
+    }
+
     return (
       <div
+        onClick={selectThisStack}
         onDragOver={(e) => {
           if (!canEdit) return
           e.preventDefault()
@@ -379,30 +585,55 @@ export default function InteractiveBlockWorkspace({
           e.preventDefault()
           e.stopPropagation()
           setOver(false)
-          onDropBlock()
+          if (parentId && subKey) dropIntoBlockStack(parentId, subKey, e)
+          else if (rootKey) dropIntoRootStack(rootKey, null, e)
+          else onDropBlock(e)
         }}
-        className={`rounded-lg transition space-y-1 p-1.5 min-h-[34px] ${
-          over ? 'bg-amber-400/20 ring-2 ring-amber-400' : 'bg-[#e9edf2]/90'
+        className={`rounded-lg transition space-y-1 p-1.5 min-h-[38px] ${
+          over
+            ? 'bg-amber-400/25 ring-2 ring-amber-400'
+            : isTargeted
+            ? 'bg-emerald-500/15 ring-2 ring-emerald-500'
+            : isStmtDragging
+            ? 'bg-emerald-500/10 ring-1 ring-dashed ring-emerald-400'
+            : 'bg-[#e9edf2]/90'
         }`}
       >
         {(blocks || []).length === 0 ? (
-          <div className="text-[10px] text-slate-400 italic px-2 py-1">{emptyLabel}</div>
+          <div className={`text-[10px] italic px-2 py-1 flex items-center gap-1 ${isTargeted ? 'text-emerald-700 font-semibold' : 'text-slate-500'}`}>
+            <Plus className="w-3 h-3 shrink-0" />
+            <span>{isTargeted ? 'Emplacement ciblé — cliquez un bloc dans la barre à gauche' : emptyLabel}</span>
+          </div>
         ) : (
-          blocks.map((blk, idx) => (
-            <div key={blk.id} className="group/row flex items-start gap-1">
-              <div className="flex-1">{renderBlockNode(blk)}</div>
-              {canEdit && rootKey && (
-                <div className="opacity-0 group-hover/row:opacity-100 flex items-center gap-0.5 pt-1 transition">
-                  <button type="button" onClick={() => moveBlockInRoot(rootKey, idx, -1)} className="p-0.5 rounded bg-white border text-slate-500 hover:text-slate-900 cursor-pointer">
-                    <ArrowUp className="w-2.5 h-2.5" />
-                  </button>
-                  <button type="button" onClick={() => moveBlockInRoot(rootKey, idx, 1)} className="p-0.5 rounded bg-white border text-slate-500 hover:text-slate-900 cursor-pointer">
-                    <ArrowDown className="w-2.5 h-2.5" />
-                  </button>
-                </div>
-              )}
-            </div>
-          ))
+          <>
+            {blocks.map((blk, idx) => (
+              <div key={blk.id} className="group/row flex items-start gap-1">
+                <div className="flex-1">{renderBlockNode(blk)}</div>
+                {canEdit && rootKey && (
+                  <div className="opacity-0 group-hover/row:opacity-100 flex items-center gap-0.5 pt-1 transition">
+                    <button type="button" onClick={(e) => { e.stopPropagation(); moveBlockInRoot(rootKey, idx, -1) }} className="p-0.5 rounded bg-white border text-slate-500 hover:text-slate-900 cursor-pointer">
+                      <ArrowUp className="w-2.5 h-2.5" />
+                    </button>
+                    <button type="button" onClick={(e) => { e.stopPropagation(); moveBlockInRoot(rootKey, idx, 1) }} className="p-0.5 rounded bg-white border text-slate-500 hover:text-slate-900 cursor-pointer">
+                      <ArrowDown className="w-2.5 h-2.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+            {canEdit && (
+              <button
+                type="button"
+                onClick={selectThisStack}
+                className={`w-full text-left px-2 py-0.5 rounded text-[10px] flex items-center gap-1 transition cursor-pointer ${
+                  isTargeted ? 'bg-emerald-500/20 text-emerald-800 font-bold' : 'text-slate-400 hover:text-emerald-700 hover:bg-white/60'
+                }`}
+              >
+                <Plus className="w-2.5 h-2.5" />
+                <span>{isTargeted ? 'Cible active — cliquez un bloc à gauche pour imbriquer ici' : 'Ajouter / imbriquer un bloc ici'}</span>
+              </button>
+            )}
+          </>
         )}
       </div>
     )
@@ -421,9 +652,9 @@ export default function InteractiveBlockWorkspace({
       draggable: canEdit && !opts.isFlyout,
       onDragStart: (e) => {
         if (!canEdit || opts.isFlyout) return
-        e.stopPropagation()
-        dragPayloadRef.current = { source: 'workspace', blockId: blk.id, kind: blk.kind }
+        startBlockDrag(e, { source: 'workspace', blockId: blk.id, kind: blk.kind, type: blk.type }, blk.kind)
       },
+      onDragEnd: endBlockDrag,
       style: { backgroundColor: theme.bg, borderColor: theme.border, color: theme.text },
     }
 
@@ -2065,26 +2296,14 @@ export default function InteractiveBlockWorkspace({
   }
 
   return (
-    <div
-      className="relative flex-1 min-h-[700px] overflow-auto select-none flex"
-      onDragOver={(e) => canEdit && e.preventDefault()}
-      onDrop={(e) => {
-        if (!canEdit) return
-        e.preventDefault()
-        dropIntoRootStack('floatingBlocks')
-      }}
-      style={{
-        backgroundColor: '#f6f7f9',
-        backgroundImage: 'radial-gradient(#d4d8df 1px, transparent 1px)',
-        backgroundSize: '20px 20px',
-      }}
-    >
-      {/* ── FLOATING TOOLBOX + LIVE DRAGGABLE FLYOUT ── */}
-      <div className="sticky top-4 left-4 z-30 self-start ml-4 mt-4 flex items-start">
+    <div className="relative flex-1 min-h-0 flex overflow-hidden select-none bg-[#f6f7f9]">
+      {/* ── FIXED LEFT SIDEBAR (TOOLS + LIVE DRAGGABLE FLYOUT — NEVER SCROLLS WITH CANVAS) ── */}
+      <div className="shrink-0 h-full z-30 flex items-stretch bg-[#eef1f5]/95 border-r border-slate-200/90">
         {toolboxOpen ? (
-          <div className="flex items-start">
-            <div className="w-[215px] bg-white rounded-2xl shadow-[0_10px_30px_rgba(15,23,42,0.1)] border border-slate-200 p-2.5">
-              <div className="relative mb-2">
+          <div className="flex items-stretch h-full relative">
+            {/* Fixed Categories Rail */}
+            <div className="w-[215px] h-full flex flex-col bg-white border-r border-slate-200/80 p-2.5 overflow-hidden">
+              <div className="relative mb-2 shrink-0">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
                 <input
                   type="text"
@@ -2094,97 +2313,124 @@ export default function InteractiveBlockWorkspace({
                   className="w-full pl-8 pr-2.5 py-1.5 rounded-lg bg-[#f1f3f5] text-xs text-slate-700 placeholder:text-slate-400 outline-none"
                 />
               </div>
-              <div className="space-y-0.5 max-h-[600px] overflow-y-auto">
+              <div className="flex-1 min-h-0 overflow-y-auto space-y-0.5 pr-1">
                 {TOOLBOX_TREE.map((n) => renderToolboxNode(n, 0))}
               </div>
             </div>
 
-            {/* Flyout Panel displaying draggable authentic blocks for the active category */}
+            {/* Fixed Flyout Panel displaying draggable & click-to-snap blocks */}
             {activeCat && (
-              <div className="ml-2 w-[340px] max-h-[650px] overflow-y-auto bg-white/95 backdrop-blur-xs rounded-2xl shadow-2xl border border-slate-200 p-3 space-y-2.5">
-                <div className="flex items-center justify-between pb-1.5 border-b border-slate-100">
-                  <div className="text-[11px] font-extrabold text-slate-700 uppercase tracking-wide">
-                    Glisser ou cliquer pour insérer
-                  </div>
-                  <button type="button" onClick={() => setActiveCat(null)} className="text-xs text-slate-400 hover:text-slate-800 cursor-pointer">
-                    ✕
-                  </button>
-                </div>
-
-                {/* Target quick-insert slot selector */}
-                <div className="flex items-center gap-1.5 text-[10px]">
-                  <span className="text-slate-400 font-semibold">Cible clic:</span>
-                  <select
-                    value={selectedSlotKey}
-                    onChange={(e) => setSelectedSlotKey(e.target.value)}
-                    className="bg-slate-100 border border-slate-200 rounded px-1.5 py-0.5 text-[10px] font-bold text-slate-700 outline-none"
-                  >
-                    <option value="runOnce">(1) Run Once at Start</option>
-                    <option value="tradeOptions">(1) Define Trade Options</option>
-                    <option value="beforePurchase">(2) Before Purchase</option>
-                    <option value="duringPurchase">(3) During Purchase</option>
-                    <option value="afterPurchase">(4) After Purchase</option>
-                  </select>
-                </div>
-
-                {/* "Create variable..." button in Variable flyout (Screenshot 6) */}
-                {activeCat === 'adv_variable' && (
-                  <div className="space-y-1.5">
-                    <button
-                      type="button"
-                      disabled={!canEdit}
-                      onClick={() => setShowNewVarBox((v) => !v)}
-                      className="px-3 py-1.5 rounded-lg bg-[#8a8f96] hover:bg-[#737880] text-white text-xs font-bold shadow cursor-pointer"
-                    >
-                      Create variable...
+              <div className="w-[330px] h-full flex flex-col bg-white/98 backdrop-blur-xs shadow-xl border-r border-slate-200 p-3 overflow-hidden">
+                <div className="shrink-0 space-y-2 pb-2 border-b border-slate-100">
+                  <div className="flex items-center justify-between">
+                    <div className="text-[11px] font-extrabold text-slate-700 uppercase tracking-wide">
+                      Glisser ou cliquer pour imbriquer
+                    </div>
+                    <button type="button" onClick={() => setActiveCat(null)} className="text-xs text-slate-400 hover:text-slate-800 cursor-pointer">
+                      ✕
                     </button>
-                    {showNewVarBox && canEdit && (
-                      <div className="flex gap-1.5">
-                        <input
-                          type="text"
-                          value={newVarInput}
-                          onChange={(e) => setNewVarInput(e.target.value)}
-                          placeholder="Variable name"
-                          className="flex-1 px-2 py-1 rounded border text-xs outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const v = newVarInput.trim()
-                            if (v && !variablesList.includes(v)) {
-                              onChangeAst({ ...ast, variables: [...variablesList, v] })
-                            }
-                            setNewVarInput('')
-                            setShowNewVarBox(false)
-                          }}
-                          className="px-2.5 py-1 rounded bg-emerald-600 text-white text-xs font-bold cursor-pointer"
-                        >
-                          OK
-                        </button>
-                      </div>
-                    )}
                   </div>
-                )}
 
-                {/* Draggable visual previews of every block in the selected category */}
-                <div className="space-y-2.5">
+                  {/* Active Snap Target banner (socket or nested do/else or root stack) */}
+                  {snapTarget ? (
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-300 text-[10px] text-emerald-900">
+                      <span className="font-bold truncate">
+                        🎯 Cible : {snapTarget.label}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSnapTarget(null)}
+                        className="text-emerald-700 hover:text-rose-600 font-extrabold shrink-0 cursor-pointer"
+                        title="Annuler la cible"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5 text-[10px]">
+                      <span className="text-slate-400 font-semibold">Cible clic:</span>
+                      <select
+                        value={selectedSlotKey}
+                        onChange={(e) => setSelectedSlotKey(e.target.value)}
+                        className="flex-1 bg-slate-100 border border-slate-200 rounded px-1.5 py-0.5 text-[10px] font-bold text-slate-700 outline-none"
+                      >
+                        <option value="runOnce">(1) Run Once at Start</option>
+                        <option value="tradeOptions">(1) Define Trade Options</option>
+                        <option value="beforePurchase">(2) Before Purchase</option>
+                        <option value="duringPurchase">(3) During Purchase</option>
+                        <option value="afterPurchase">(4) After Purchase</option>
+                      </select>
+                    </div>
+                  )}
+
+                  {snapNotice && (
+                    <div className="px-2 py-1 rounded bg-amber-50 border border-amber-300 text-[10px] text-amber-900 font-semibold">
+                      {snapNotice}
+                    </div>
+                  )}
+
+                  {/* "Create variable..." button in Variable flyout */}
+                  {activeCat === 'adv_variable' && (
+                    <div className="space-y-1.5 pt-1">
+                      <button
+                        type="button"
+                        disabled={!canEdit}
+                        onClick={() => setShowNewVarBox((v) => !v)}
+                        className="px-3 py-1.5 rounded-lg bg-[#8a8f96] hover:bg-[#737880] text-white text-xs font-bold shadow cursor-pointer"
+                      >
+                        Create variable...
+                      </button>
+                      {showNewVarBox && canEdit && (
+                        <div className="flex gap-1.5">
+                          <input
+                            type="text"
+                            value={newVarInput}
+                            onChange={(e) => setNewVarInput(e.target.value)}
+                            placeholder="Variable name"
+                            className="flex-1 px-2 py-1 rounded border text-xs outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const v = newVarInput.trim()
+                              if (v && !variablesList.includes(v)) {
+                                onChangeAst({ ...ast, variables: [...variablesList, v] })
+                              }
+                              setNewVarInput('')
+                              setShowNewVarBox(false)
+                            }}
+                            className="px-2.5 py-1 rounded bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                          >
+                            OK
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Independently scrollable flyout blocks list */}
+                <div className="flex-1 min-h-0 overflow-y-auto pt-2.5 space-y-2.5 pr-1">
                   {flyoutItems.map((item, idx) => {
                     const previewBlock = createBlock(item.type, item.overrides)
                     return (
                       <div
                         key={`${item.type}-${idx}`}
                         draggable={canEdit}
-                        onDragStart={(e) => {
-                          if (!canEdit) return
-                          e.stopPropagation()
-                          dragPayloadRef.current = { source: 'flyout', type: item.type, overrides: item.overrides }
-                        }}
+                        onDragStart={(e) =>
+                          startBlockDrag(
+                            e,
+                            { source: 'flyout', type: item.type, overrides: item.overrides, kind: previewBlock.kind },
+                            previewBlock.kind
+                          )
+                        }
+                        onDragEnd={endBlockDrag}
                         onClick={() => canEdit && quickInsertFromFlyout(item)}
-                        className={`group flex items-center gap-1.5 p-1 rounded-lg hover:bg-slate-100/80 transition ${
+                        className={`group flex items-center gap-1.5 p-1 rounded-lg hover:bg-emerald-50/80 border border-transparent hover:border-emerald-200 transition ${
                           canEdit ? 'cursor-grab active:cursor-grabbing' : 'cursor-not-allowed opacity-75'
                         }`}
                       >
-                        <GripVertical className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-500 shrink-0" />
+                        <GripVertical className="w-3.5 h-3.5 text-slate-300 group-hover:text-emerald-600 shrink-0" />
                         <div className="pointer-events-none">
                           {renderBlockNode(previewBlock, { isFlyout: true })}
                         </div>
@@ -2198,27 +2444,46 @@ export default function InteractiveBlockWorkspace({
             <button
               type="button"
               onClick={onToggleToolbox}
-              className="mt-36 -ml-3 w-6 h-6 rounded-full bg-white border border-slate-200 shadow-md flex items-center justify-center text-slate-500 hover:text-slate-900 cursor-pointer"
+              title="Masquer la boîte à outils"
+              className="absolute top-1/2 -right-3 -translate-y-1/2 w-6 h-10 rounded-full bg-white border border-slate-200 shadow-md flex items-center justify-center text-slate-500 hover:text-slate-900 cursor-pointer z-40"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
             </button>
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={onToggleToolbox}
-            className="w-8 h-8 rounded-full bg-white border border-slate-200 shadow-md flex items-center justify-center text-slate-600 cursor-pointer"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
+          <div className="p-2 flex items-center">
+            <button
+              type="button"
+              onClick={onToggleToolbox}
+              title="Afficher la boîte à outils"
+              className="w-8 h-8 rounded-full bg-white border border-slate-200 shadow-md flex items-center justify-center text-slate-600 hover:text-slate-900 cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
         )}
       </div>
 
-      {/* ── MAIN INTERACTIVE CANVAS ── */}
+      {/* ── INDEPENDENTLY SCROLLABLE MAIN INTERACTIVE CANVAS ── */}
       <div
-        className="flex-1 p-7 space-y-6 origin-top-left transition-transform"
-        style={{ transform: `scale(${zoomLevel / 100})` }}
+        className="relative flex-1 min-w-0 h-full overflow-auto"
+        onClick={() => setSnapTarget(null)}
+        onDragOver={(e) => canEdit && e.preventDefault()}
+        onDrop={(e) => {
+          if (!canEdit) return
+          e.preventDefault()
+          dropIntoRootStack('floatingBlocks', null, e)
+        }}
+        style={{
+          backgroundColor: '#f6f7f9',
+          backgroundImage: 'radial-gradient(#d4d8df 1px, transparent 1px)',
+          backgroundSize: '20px 20px',
+        }}
       >
+        <div
+          className="p-7 pb-28 pr-28 space-y-6 origin-top-left transition-transform min-w-max"
+          style={{ transform: `scale(${zoomLevel / 100})` }}
+        >
         {!canEdit && (
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-50 border border-amber-300 text-amber-900 text-xs font-semibold shadow-xs">
             <Lock className="w-3.5 h-3.5 text-amber-600" />
@@ -2307,7 +2572,7 @@ export default function InteractiveBlockWorkspace({
                 <div className="font-semibold mb-1">Skills:</div>
                 <div
                   onDragOver={(e) => canEdit && e.preventDefault()}
-                  onDrop={(e) => { e.preventDefault(); e.stopPropagation(); dropIntoRootStack('skills') }}
+                  onDrop={(e) => { e.preventDefault(); e.stopPropagation(); dropIntoRootStack('skills', null, e) }}
                   className="ml-2 p-1 rounded-lg bg-[#e9edf2]/90 inline-flex items-center gap-1.5 min-w-[180px]"
                 >
                   {(ast.skills || []).map((sk) => renderBlockNode(sk))}
@@ -2381,24 +2646,27 @@ export default function InteractiveBlockWorkspace({
           </div>
         )}
 
-        {/* FLOATING TRASH DROPZONE */}
-        {canEdit && (
-          <div
-            onDragOver={(e) => { e.preventDefault(); e.stopPropagation() }}
-            onDrop={(e) => {
-              e.preventDefault()
-              e.stopPropagation()
-              const dragged = getDraggedBlock()
-              dragPayloadRef.current = null
-              if (dragged?.fromAst && dragged.blockId) deleteBlock(dragged.blockId)
-            }}
-            className="fixed bottom-12 right-6 w-11 h-11 rounded-xl bg-white hover:bg-rose-50 border border-slate-300 text-slate-500 hover:text-rose-600 shadow-lg flex items-center justify-center cursor-pointer z-30"
-            title="Glissez un bloc ici pour le supprimer"
-          >
-            <Trash2 className="w-5 h-5" />
-          </div>
-        )}
+        </div>
       </div>
+
+      {/* FLOATING TRASH DROPZONE (PINNED TO WORKSPACE CORNER) */}
+      {canEdit && (
+        <div
+          onDragOver={(e) => { e.preventDefault(); e.stopPropagation() }}
+          onDrop={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            const dragged = getDraggedBlock(e)
+            dragPayloadRef.current = null
+            setDraggingMeta(null)
+            if (dragged?.fromAst && dragged.blockId) deleteBlock(dragged.blockId)
+          }}
+          className="absolute bottom-4 right-5 w-11 h-11 rounded-xl bg-white hover:bg-rose-50 border border-slate-300 text-slate-500 hover:text-rose-600 shadow-lg flex items-center justify-center cursor-pointer z-40"
+          title="Glissez un bloc ici pour le supprimer"
+        >
+          <Trash2 className="w-5 h-5" />
+        </div>
+      )}
     </div>
   )
 }

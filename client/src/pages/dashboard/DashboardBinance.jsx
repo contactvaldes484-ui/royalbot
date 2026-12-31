@@ -149,7 +149,7 @@ export default function DashboardBinance() {
       binanceAPI.getSessions().then(r => setSessions(r.data.sessions || [])).catch(() => {})
       binanceAPI.getStats().then(r => setStats(r.data.stats || null)).catch(() => {})
       if (tab === 'trades') fetchTrades()
-    }, 15000)
+    }, 8000)
     return () => clearInterval(id)
   }, [sessions.length, tab])
 
@@ -347,6 +347,16 @@ export default function DashboardBinance() {
   const handleResume = async (id) => {
     try { await binanceAPI.resumeSession(id); await fetchAll() }
     catch (err) { showMsg('error', 'Erreur.') }
+  }
+  const handleCloseTrade = async (tradeId) => {
+    try {
+      await binanceAPI.closeTrade(tradeId)
+      showMsg('success', 'Position clôturée ✅')
+      await fetchAll()
+      if (tab === 'trades') await fetchTrades()
+    } catch (err) {
+      showMsg('error', err.response?.data?.error || 'Erreur lors de la clôture.')
+    }
   }
 
   const selectedRobotObj = robots.find(r => r.key === selectedRobot)
@@ -980,11 +990,82 @@ export default function DashboardBinance() {
                           </div>
                           <BnBadge color={paused ? BN.yellow : BN.green}>{paused ? 'En pause' : 'Actif'}</BnBadge>
                         </div>
-                        <div className="grid grid-cols-3 gap-2 mb-4">
-                          <SessStat value={formatCurrency(st.totalPnl || 0)} label="P&L" color={pnlColor(st.totalPnl || 0)} />
+                        <div className="grid grid-cols-3 gap-2 mb-3">
+                          <SessStat value={formatCurrency(st.totalPnl || 0)} label="P&L clôturé" color={pnlColor(st.totalPnl || 0)} />
                           <SessStat value={st.totalTrades || 0} label="Trades" color={BN.text} />
                           <SessStat value={`${winRate(st)}%`} label="Win Rate" color={BN.yellow} />
                         </div>
+
+                        {/* ── POSITIONS OUVERTES EN TEMPS RÉEL (GAIN / PERTE LIVE) ── */}
+                        {Array.isArray(session.openTrades) && session.openTrades.length > 0 ? (
+                          <div className="mb-4 rounded-xl p-3 space-y-2" style={{ background: BN.surface2, border: `1px solid ${Number(session.floatingPnl || 0) >= 0 ? BN.green : BN.red}55` }}>
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <span className="text-[11px] font-bold uppercase tracking-wide flex items-center gap-1.5" style={{ color: BN.text }}>
+                                <span className="w-2 h-2 rounded-full animate-pulse" style={{ background: Number(session.floatingPnl || 0) >= 0 ? BN.green : BN.red }} />
+                                {session.openTrades.length} position{session.openTrades.length > 1 ? 's' : ''} en cours
+                              </span>
+                              <span
+                                className="px-2 py-0.5 rounded-md text-xs font-extrabold font-mono"
+                                style={{
+                                  background: Number(session.floatingPnl || 0) >= 0 ? `${BN.green}22` : `${BN.red}22`,
+                                  color: Number(session.floatingPnl || 0) >= 0 ? BN.green : BN.red,
+                                }}
+                              >
+                                {Number(session.floatingPnl || 0) >= 0 ? 'EN GAIN' : 'EN PERTE'} ({Number(session.floatingPnl || 0) >= 0 ? '+' : ''}{formatCurrency(session.floatingPnl || 0)})
+                              </span>
+                            </div>
+                            <div className="space-y-1.5">
+                              {session.openTrades.map((tr) => {
+                                const fp = Number(tr.floatingPnl || 0)
+                                const fpPct = Number(tr.floatingPnlPct || 0)
+                                const isGain = fp >= 0
+                                return (
+                                  <div key={tr._id} className="flex items-center justify-between gap-2 text-xs px-2.5 py-1.5 rounded-lg" style={{ background: BN.surface }}>
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="font-mono font-bold" style={{ color: BN.yellow }}>{tr.symbol}</span>
+                                        <BnBadge color={tr.side === 'BUY' ? BN.green : BN.red}>{tr.side}</BnBadge>
+                                        <span className="text-[10px] font-mono" style={{ color: BN.sub }}>
+                                          Entrée {tr.entryPrice} → Live <strong style={{ color: BN.text }}>{tr.currentPrice || tr.entryPrice}</strong>
+                                        </span>
+                                      </div>
+                                      {(tr.sl || tr.tp) && (
+                                        <div className="text-[10px] font-mono mt-0.5" style={{ color: BN.sub }}>
+                                          SL: {tr.sl ?? '—'} | TP: {tr.tp ?? '—'}
+                                        </div>
+                                      )}
+                                    </div>
+                                    <div className="text-right shrink-0 flex items-center gap-2">
+                                      <div>
+                                        <div className="font-mono font-extrabold text-xs" style={{ color: isGain ? BN.green : BN.red }}>
+                                          {isGain ? '+' : ''}{formatCurrency(fp)}
+                                        </div>
+                                        <div className="text-[10px] font-bold" style={{ color: isGain ? BN.green : BN.red }}>
+                                          {isGain ? 'PROFIT' : 'PERTE'} ({isGain ? '+' : ''}{fpPct.toFixed(2)}%)
+                                        </div>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleCloseTrade(tr._id)}
+                                        className="px-2 py-1 rounded text-[10px] font-bold cursor-pointer"
+                                        style={{ background: `${BN.red}22`, color: BN.red }}
+                                        title="Clôturer cette position"
+                                      >
+                                        Clôturer
+                                      </button>
+                                    </div>
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="mb-3 px-3 py-2 rounded-lg text-[11px] flex items-center justify-between" style={{ background: BN.surface2, color: BN.sub }}>
+                            <span>Aucune position ouverte actuellement</span>
+                            <span style={{ color: BN.yellow }}>Scan en direct actif…</span>
+                          </div>
+                        )}
+
                         <div className="flex flex-wrap gap-1 mb-4">
                           {(session.settings?.symbols || []).slice(0, 5).map(s => (
                             <span key={s} className="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold" style={{ background: BN.surface2, color: BN.yellow }}>{s}</span>
@@ -1022,22 +1103,47 @@ export default function DashboardBinance() {
                   <table className="w-full text-sm min-w-[680px]">
                     <thead>
                       <tr className="text-left text-xs uppercase" style={{ color: BN.sub, borderBottom: `1px solid ${BN.border}` }}>
-                        {['Date', 'Paire', 'Sens', 'Marché', 'Entrée', 'Sortie', 'P&L', 'Statut'].map(h => <th key={h} className="py-2 pr-3 font-medium">{h}</th>)}
+                        {['Date', 'Paire', 'Sens', 'Marché', 'Entrée', 'Actuel / Sortie', 'P&L Temps Réel', 'Statut', 'Action'].map(h => <th key={h} className="py-2 pr-3 font-medium">{h}</th>)}
                       </tr>
                     </thead>
                     <tbody>
-                      {trades.map(t => (
-                        <tr key={t._id} style={{ borderBottom: `1px solid ${BN.border}88` }}>
-                          <td className="py-2 pr-3 whitespace-nowrap" style={{ color: BN.sub }}>{formatDate(t.openedAt)}</td>
-                          <td className="py-2 pr-3 font-mono font-semibold" style={{ color: BN.yellow }}>{t.symbol}</td>
-                          <td className="py-2 pr-3"><BnBadge color={t.side === 'BUY' ? BN.green : BN.red}>{t.side}</BnBadge></td>
-                          <td className="py-2 pr-3 capitalize" style={{ color: BN.sub }}>{t.market}</td>
-                          <td className="py-2 pr-3 font-mono text-xs" style={{ color: BN.text }}>{t.entryPrice ?? '—'}</td>
-                          <td className="py-2 pr-3 font-mono text-xs" style={{ color: BN.text }}>{t.exitPrice ?? '—'}</td>
-                          <td className="py-2 pr-3 font-semibold" style={{ color: pnlColor(t.pnl || 0) }}>{t.status === 'closed' ? formatCurrency(t.pnl || 0) : '—'}</td>
-                          <td className="py-2 pr-3"><BnBadge color={t.status === 'open' ? BN.green : t.status === 'closed' ? BN.sub : BN.red}>{t.status}</BnBadge></td>
-                        </tr>
-                      ))}
+                      {trades.map(t => {
+                        const isOpen = t.status === 'open'
+                        const liveVal = isOpen ? Number(t.floatingPnl || 0) : Number(t.pnl || 0)
+                        const livePct = isOpen ? Number(t.floatingPnlPct || 0) : Number(t.pnlPct || 0)
+                        const isGain = liveVal >= 0
+                        return (
+                          <tr key={t._id} style={{ borderBottom: `1px solid ${BN.border}88` }}>
+                            <td className="py-2 pr-3 whitespace-nowrap" style={{ color: BN.sub }}>{formatDate(t.openedAt)}</td>
+                            <td className="py-2 pr-3 font-mono font-semibold" style={{ color: BN.yellow }}>{t.symbol}</td>
+                            <td className="py-2 pr-3"><BnBadge color={t.side === 'BUY' ? BN.green : BN.red}>{t.side}</BnBadge></td>
+                            <td className="py-2 pr-3 capitalize" style={{ color: BN.sub }}>{t.market}</td>
+                            <td className="py-2 pr-3 font-mono text-xs" style={{ color: BN.text }}>{t.entryPrice ?? '—'}</td>
+                            <td className="py-2 pr-3 font-mono text-xs" style={{ color: isOpen ? BN.yellow : BN.text }}>
+                              {isOpen ? (t.currentPrice ?? t.entryPrice ?? '—') : (t.exitPrice ?? '—')}
+                            </td>
+                            <td className="py-2 pr-3 font-semibold whitespace-nowrap" style={{ color: isGain ? BN.green : BN.red }}>
+                              <span>{isGain ? '+' : ''}{formatCurrency(liveVal)}</span>
+                              <span className="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold" style={{ background: isGain ? `${BN.green}22` : `${BN.red}22`, color: isGain ? BN.green : BN.red }}>
+                                {isOpen ? (isGain ? 'EN GAIN' : 'EN PERTE') : (isGain ? 'GAGNÉ' : 'PERDU')} ({isGain ? '+' : ''}{livePct.toFixed(2)}%)
+                              </span>
+                            </td>
+                            <td className="py-2 pr-3"><BnBadge color={isOpen ? BN.green : t.status === 'closed' ? BN.sub : BN.red}>{isOpen ? 'EN COURS' : t.status}</BnBadge></td>
+                            <td className="py-2 pr-3">
+                              {isOpen && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleCloseTrade(t._id)}
+                                  className="px-2 py-1 rounded text-[11px] font-bold cursor-pointer"
+                                  style={{ background: `${BN.red}22`, color: BN.red }}
+                                >
+                                  Clôturer
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        )
+                      })}
                     </tbody>
                   </table>
                 </div>

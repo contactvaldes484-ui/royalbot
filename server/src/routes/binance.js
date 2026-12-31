@@ -211,20 +211,134 @@ router.post('/sessions/:id/resume', authenticate, async (req, res) => {
   catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+// ── Cache prix temps réel (4s) pour calculer le PnL flottant des trades ouverts ──
+const livePriceCache = new Map(); // key: `${market}:${isTestnet ? 't' : 'l'}:${symbol}` -> { price, ts }
+
+async function fetchLiveCryptoPrice(symbol, market = 'spot', isTestnet = false) {
+  const sym = String(symbol || '').toUpperCase();
+  if (!sym) return null;
+  const mkt = market === 'futures' ? 'futures' : 'spot';
+  const key = `${mkt}:${isTestnet ? 't' : 'l'}:${sym}`;
+  const cached = livePriceCache.get(key);
+  if (cached && Date.now() - cached.ts < 4000) return cached.price;
+
+  let price = null;
+  try {
+    const res = await new BinanceService({ isTestnet }).getPrice(mkt, sym);
+    if (res?.price) price = Number(res.price);
+  } catch (_) {
+    // Fallback sur le flux public Binance Live si le ticker testnet ne répond pas
+    if (isTestnet) {
+      try {
+        const res = await new BinanceService({ isTestnet: false }).getPrice(mkt, sym);
+        if (res?.price) price = Number(res.price);
+      } catch (_) {}
+    }
+  }
+  if (Number.isFinite(price) && price > 0) {
+    livePriceCache.set(key, { price, ts: Date.now() });
+    return price;
+  }
+  return cached?.price || null;
+}
+
+async function enrichTradesWithLivePnl(rawTrades, testnetByAccountId = new Map()) {
+  const list = (rawTrades || []).map((t) => (typeof t.toObject === 'function' ? t.toObject() : { ...t }));
+  const openTrades = list.filter((t) => t.status === 'open');
+  if (!openTrades.length) return list;
+
+  // Fetch unique prices in parallel
+  const priceJobs = new Map();
+  for (const t of openTrades) {
+    const accId = String(t.binanceAccount?._id || t.binanceAccount || '');
+    const isTestnet = Boolean(testnetByAccountId.get(accId));
+    const jobKey = `${t.market || 'spot'}:${isTestnet ? 't' : 'l'}:${t.symbol}`;
+    if (!priceJobs.has(jobKey)) {
+      priceJobs.set(jobKey, fetchLiveCryptoPrice(t.symbol, t.market || 'spot', isTestnet));
+    }
+  }
+  const resolved = new Map();
+  await Promise.all(
+    Array.from(priceJobs.entries()).map(async ([k, p]) => {
+      resolved.set(k, await p);
+    })
+  );
+
+  for (const t of openTrades) {
+    const accId = String(t.binanceAccount?._id || t.binanceAccount || '');
+    const isTestnet = Boolean(testnetByAccountId.get(accId));
+    const jobKey = `${t.market || 'spot'}:${isTestnet ? 't' : 'l'}:${t.symbol}`;
+    const livePx = resolved.get(jobKey);
+    const entry = Number(t.entryPrice || 0);
+    const qty = Number(t.qty || 0);
+    if (livePx && entry > 0 && qty > 0) {
+      const diff = t.side === 'BUY' ? (livePx - entry) : (entry - livePx);
+      const floatingPnl = +(diff * qty).toFixed(4);
+      const notional = entry * qty;
+      const lev = t.market === 'futures' ? Math.max(1, Number(t.leverage || 1)) : 1;
+      const margin = notional / lev;
+      const floatingPnlPct = margin > 0 ? +((floatingPnl / margin) * 100).toFixed(2) : 0;
+      t.currentPrice = livePx;
+      t.floatingPnl = floatingPnl;
+      t.floatingPnlPct = floatingPnlPct;
+    } else {
+      t.currentPrice = entry || null;
+      t.floatingPnl = Number(t.pnl || 0);
+      t.floatingPnlPct = Number(t.pnlPct || 0);
+    }
+  }
+  return list;
+}
+
 router.get('/sessions', authenticate, async (req, res) => {
   try {
     const sessions = await RobotSession.find({ user: req.user._id, status: { $in: ['active', 'paused'] } })
       .populate('binanceAccount', 'label market isTestnet')
-      .populate('bybitAccount', 'label isTestnet');
-    res.json({ sessions });
+      .populate('bybitAccount', 'label isTestnet')
+      .lean();
+
+    const sessionIds = sessions.map((s) => s._id);
+    const openTradesRaw = sessionIds.length
+      ? await BinanceTrade.find({ user: req.user._id, session: { $in: sessionIds }, status: 'open' })
+          .sort({ openedAt: -1 })
+          .lean()
+      : [];
+
+    const testnetMap = new Map();
+    for (const s of sessions) {
+      if (s.binanceAccount?._id) testnetMap.set(String(s.binanceAccount._id), Boolean(s.binanceAccount.isTestnet));
+    }
+    const enrichedOpen = await enrichTradesWithLivePnl(openTradesRaw, testnetMap);
+
+    const openBySession = new Map();
+    for (const tr of enrichedOpen) {
+      const sid = String(tr.session || '');
+      if (!openBySession.has(sid)) openBySession.set(sid, []);
+      openBySession.get(sid).push(tr);
+    }
+
+    const enrichedSessions = sessions.map((s) => {
+      const openTrades = openBySession.get(String(s._id)) || [];
+      const floatingPnl = +openTrades.reduce((acc, tr) => acc + Number(tr.floatingPnl || 0), 0).toFixed(4);
+      return {
+        ...s,
+        openTrades,
+        floatingPnl,
+      };
+    });
+
+    res.json({ sessions: enrichedSessions });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 router.get('/sessions/:id/trades', authenticate, async (req, res) => {
   try {
-    const session = await RobotSession.findOne({ _id: req.params.id, user: req.user._id });
+    const session = await RobotSession.findOne({ _id: req.params.id, user: req.user._id }).populate('binanceAccount', 'isTestnet');
     if (!session) return res.status(404).json({ error: 'Session introuvable.' });
-    const trades = await BinanceTrade.find({ session: session._id }).sort({ openedAt: -1 }).limit(200);
+    const rawTrades = await BinanceTrade.find({ session: session._id }).sort({ openedAt: -1 }).limit(200).lean();
+    const testnetMap = new Map();
+    if (session.binanceAccount?._id) testnetMap.set(String(session.binanceAccount._id), Boolean(session.binanceAccount.isTestnet));
+    const trades = await enrichTradesWithLivePnl(rawTrades, testnetMap);
     res.json({ trades, stats: session.stats });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -242,7 +356,14 @@ router.get('/trades', authenticate, async (req, res) => {
     const { status, page = 1, limit = 30 } = req.query;
     const q = { user: req.user._id };
     if (status) q.status = status;
-    const trades = await BinanceTrade.find(q).sort({ openedAt: -1 }).skip((page - 1) * limit).limit(Number(limit));
+    const rawTrades = await BinanceTrade.find(q)
+      .sort({ openedAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(Number(limit))
+      .lean();
+    const userAccs = await BinanceAccount.find({ user: req.user._id }).select('_id isTestnet').lean();
+    const testnetMap = new Map(userAccs.map((a) => [String(a._id), Boolean(a.isTestnet)]));
+    const trades = await enrichTradesWithLivePnl(rawTrades, testnetMap);
     res.json({ trades });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
