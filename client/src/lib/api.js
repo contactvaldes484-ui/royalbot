@@ -496,4 +496,23 @@ export const forexRobotsAPI = {
   adminConfirmSub: (subId, data) => api.post(`/forex-robots/admin/subscriptions/${subId}/confirm`, data),
 }
 
+// Royalbot Bot Builder (Google Blockly × Deriv SmartTrader)
+export const botBuilderAPI = {
+  getMarkets: () => api.get('/bot-builder/markets'),
+  getContractsFor: (symbol, currency = 'USD') => api.get(`/bot-builder/contracts/${encodeURIComponent(symbol)}`, { params: { currency } }),
+  listStrategies: () => api.get('/bot-builder/strategies'),
+  getStrategy: (id) => api.get(`/bot-builder/strategies/${id}`),
+  createStrategy: (data) => api.post('/bot-builder/strategies', data),
+  updateStrategy: (id, data) => api.put(`/bot-builder/strategies/${id}`, data),
+  duplicateStrategy: (id) => api.post(`/bot-builder/strategies/${id}/duplicate`),
+  deleteStrategy: (id) => api.delete(`/bot-builder/strategies/${id}`),
+  validateStrategy: (data) => api.post('/bot-builder/strategies/validate', data),
+  importXml: (xml) => api.post('/bot-builder/strategies/import-xml', { xml }),
+  runBacktest: (data) => api.post('/bot-builder/backtest', data),
+  startSession: (data) => api.post('/bot-builder/sessions/start', data),
+  stopSession: (id, data = {}) => api.post(`/bot-builder/sessions/${id}/stop`, data),
+  listSessions: () => api.get('/bot-builder/sessions'),
+  getSessionActivity: (id) => api.get(`/bot-builder/sessions/${id}/activity`),
+}
+
 export default api

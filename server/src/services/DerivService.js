@@ -2,6 +2,8 @@
 const WebSocket = require('ws');
 
 const PUBLIC_OPTIONS_WS_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
+const _activeSymbolsCache = { data: null, ts: 0 };
+const _contractsForCache = new Map(); // `${symbol}:${currency}` -> { data, ts }
 
 class DerivService {
   constructor({ token, refreshToken, loginId, appId, wsUrl, onTokenRefreshed, persistent = false } = {}) {
@@ -504,28 +506,130 @@ class DerivService {
   }
 
   /**
+   * Liste complète des symboles actifs (avec cache 5 min) pour Deriv SmartTrader.
+   */
+  async getActiveSymbolsFull() {
+    if (_activeSymbolsCache.data && Date.now() - _activeSymbolsCache.ts < 5 * 60 * 1000) {
+      return _activeSymbolsCache.data;
+    }
+    const list = await this.getActiveSymbols();
+    if (Array.isArray(list) && list.length > 0) {
+      _activeSymbolsCache.data = list;
+      _activeSymbolsCache.ts = Date.now();
+    }
+    return list || [];
+  }
+
+  /**
+   * Contrats officiellement supportés pour un symbole donné via l'API Deriv `contracts_for`.
+   * Utilisé pour filtrer dynamiquement les types de contrats, durées et barrières compatibles.
+   */
+  async getContractsFor(symbol, currency = 'USD') {
+    const sym = String(symbol || '').trim();
+    if (!sym) throw new Error('Symbole requis pour contracts_for');
+    const cur = String(currency || 'USD').toUpperCase();
+    const cacheKey = `${sym}:${cur}`;
+    const cached = _contractsForCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < 5 * 60 * 1000) {
+      return cached.data;
+    }
+
+    if (this.token) {
+      const pub = new DerivService({ token: '' });
+      try {
+        return await pub.getContractsFor(sym, cur);
+      } finally {
+        pub.close();
+      }
+    }
+
+    const res = await this._send({
+      contracts_for: sym,
+      currency: cur,
+      product_type: 'basic',
+    });
+    const available = Array.isArray(res?.contracts_for?.available) ? res.contracts_for.available : [];
+    const data = {
+      symbol: sym,
+      currency: cur,
+      spot: res?.contracts_for?.spot ?? null,
+      open: res?.contracts_for?.open ?? null,
+      close: res?.contracts_for?.close ?? null,
+      available: available.map((c) => ({
+        contract_type: c.contract_type,
+        contract_category: c.contract_category,
+        contract_category_display: c.contract_category_display,
+        contract_display: c.contract_display,
+        barriers: Number(c.barriers || 0),
+        barrier: c.barrier,
+        high_barrier: c.high_barrier,
+        low_barrier: c.low_barrier,
+        min_contract_duration: c.min_contract_duration,
+        max_contract_duration: c.max_contract_duration,
+        expiry_type: c.expiry_type,
+        sentiment: c.sentiment,
+        submarket: c.submarket,
+        market: c.market,
+      })),
+    };
+    _contractsForCache.set(cacheKey, { data, ts: Date.now() });
+    return data;
+  }
+
+  /**
+   * Historique des derniers ticks (ou bougies) pour backtest & analyse.
+   */
+  async getTicksHistoryRange(symbol, { count = 500, end = 'latest', style = 'ticks', granularity } = {}) {
+    if (this.token) {
+      const pub = new DerivService({ token: '' });
+      try {
+        return await pub.getTicksHistoryRange(symbol, { count, end, style, granularity });
+      } finally {
+        pub.close();
+      }
+    }
+    const payload = {
+      ticks_history: String(symbol),
+      end: String(end || 'latest'),
+      count: Math.max(10, Math.min(5000, Number(count || 500))),
+      style: style === 'candles' ? 'candles' : 'ticks',
+    };
+    if (payload.style === 'candles' && granularity) {
+      payload.granularity = Number(granularity);
+    }
+    const res = await this._send(payload);
+    return payload.style === 'candles'
+      ? { candles: res.candles || [], pip_size: res.pip_size }
+      : { history: res.history || { prices: [], times: [] }, pip_size: res.pip_size };
+  }
+
+  /**
    * Demande de proposition de contrat (calcul de payout et vérification)
    * Compatible à la fois avec le nouveau WebSocket OTP Deriv v2 (underlying_symbol) et le WebSocket v3 (symbol)
    */
-  async getProposal({ symbol, contractType, amount, duration = 5, durationUnit = 't', barrier, currency = 'USD' }) {
+  async getProposal({ symbol, contractType, amount, duration = 5, durationUnit = 't', barrier, barrier2, currency = 'USD' }) {
     // Ouvrir/réutiliser d'abord la connexion WebSocket (un socket OTP déjà ouvert reste autorisé sans rappeler REST /options/accounts)
     await this._ensureSocket();
     if (this.token && !this._isAuthorized) {
       await this.authorize();
     }
 
+    const ct = String(contractType || '').toUpperCase();
     const basePayload = {
       proposal: 1,
       amount: Number(amount),
       basis: 'stake',
-      contract_type: contractType,
+      contract_type: ct,
       currency: currency || 'USD',
       duration: Number(duration),
       duration_unit: durationUnit,
     };
-    const noBarrierTypes = ['DIGITEVEN', 'DIGITODD', 'CALL', 'PUT', 'RUNHIGH', 'RUNLOW'];
-    if (barrier !== undefined && barrier !== null && barrier !== '' && !noBarrierTypes.includes(String(contractType).toUpperCase())) {
+    const noBarrierTypes = ['DIGITEVEN', 'DIGITODD', 'RUNHIGH', 'RUNLOW'];
+    if (barrier !== undefined && barrier !== null && barrier !== '' && !noBarrierTypes.includes(ct)) {
       basePayload.barrier = String(barrier);
+    }
+    if (barrier2 !== undefined && barrier2 !== null && barrier2 !== '' && !noBarrierTypes.includes(ct)) {
+      basePayload.barrier2 = String(barrier2);
     }
 
     const useUnderlying = this._isOtpSocket || this._isPublicOptionsSocket;
@@ -559,6 +663,17 @@ class DerivService {
       price: Number(price),
     }, { requireAuth: true });
     return res.buy;
+  }
+
+  /**
+   * Vente anticipée d'un contrat ouvert (uniquement si is_valid_to_sell === 1 selon l'API officielle Deriv).
+   */
+  async sellContract(contractId, price = 0) {
+    const res = await this._send({
+      sell: Number(contractId),
+      price: Number(price || 0),
+    }, { requireAuth: true });
+    return res.sell;
   }
 
   /**

@@ -77,6 +77,7 @@ const VendorRobots = lazy(() => import('./pages/dashboard/VendorRobots'))
 const VendorEarnings = lazy(() => import('./pages/dashboard/VendorEarnings'))
 const VendorApply = lazy(() => import('./pages/dashboard/VendorApply'))
 const DashboardDeriv = lazy(() => import('./pages/dashboard/DashboardDeriv'))
+const DashboardBotBuilder = lazy(() => import('./pages/dashboard/DashboardBotBuilder'))
 const DashboardForexRobots = lazy(() => import('./pages/dashboard/DashboardForexRobots'))
 const AdminForexAI = lazy(() => import('./pages/admin/AdminForexAI'))
 const AdminBinance = lazy(() => import('./pages/admin/AdminBinance'))
@@ -235,6 +236,7 @@ export default function App() {
           <Route path="settings" element={<DashboardSettings />} />
           <Route path="binance" element={<DashboardBinance />} />
           <Route path="deriv" element={<DashboardDeriv />} />
+          <Route path="bot-builder" element={<DashboardBotBuilder />} />
           <Route path="guide" element={<DashboardGuide />} />
           <Route path="groups" element={<DashboardGroups />} />
           <Route path="copy-trading" element={<MyCopyTrading />} />

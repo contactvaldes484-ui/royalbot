@@ -47,6 +47,7 @@ const forexScanner = require('./services/forexScanner');
 const binanceRoutes = require('./routes/binance');
 const bybitRoutes = require('./routes/bybit');
 const derivRoutes = require('./routes/deriv');
+const botBuilderRoutes = require('./routes/botBuilder');
 const adminDerivRoutes = require('./routes/adminDeriv');
 const adminCryptoRobotsRoutes = require('./routes/adminCryptoRobots');
 const cryptoCatalog = require('./services/CryptoRobotCatalogService');
@@ -112,7 +113,7 @@ app.use(cors({
     }
   },
   credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
   maxAge: 86400,
 }));
@@ -162,6 +163,7 @@ app.use('/api/forex-robots', forexRobotsRoutes);
 app.use('/api/binance', binanceRoutes);
 app.use('/api/bybit', bybitRoutes);
 app.use('/api/deriv', derivRoutes);
+app.use('/api/bot-builder', botBuilderRoutes);
 app.use('/api/admin/deriv', adminDerivRoutes);
 app.use('/api/admin/crypto-robots', adminCryptoRobotsRoutes);
 

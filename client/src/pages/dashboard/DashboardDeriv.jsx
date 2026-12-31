@@ -9,7 +9,7 @@ import { derivAPI, settingsAPI, subscriptionAPI } from '../../lib/api'
 import { startDerivOAuth } from '../../lib/derivOAuth'
 import useStore from '../../store/useStore'
 import ManualTradingWorkstation from '../../components/deriv/ManualTradingWorkstation'
-import BotBuilder from '../../components/deriv/BotBuilder'
+import RoyalbotBotBuilder from '../../components/deriv/blockly-builder/RoyalbotBotBuilder'
 import {
   TrendingUp, TrendingDown, Bot, Play, Square, Pause, ShieldCheck,
   AlertTriangle, RefreshCw, Key, ExternalLink, Activity, Sparkles, CheckCircle2,
@@ -1083,10 +1083,10 @@ export default function DashboardDeriv() {
         </div>
       )}
 
-      {/* ── CONTENU ONGLET 3 : BOT BUILDER STUDIO DERIV ─────────────────── */}
+      {/* ── CONTENU ONGLET 3 : ROYALBOT BOT BUILDER (GOOGLE BLOCKLY × DERIV) ── */}
       {isBotBuilderVisible && activeTab === 'builder' && (
         <div className="space-y-4">
-          <BotBuilder initialBot={selectedBuilderBot} onBotPublished={loadData} />
+          <RoyalbotBotBuilder />
         </div>
       )}
 

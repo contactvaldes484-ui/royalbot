@@ -10,7 +10,7 @@ import {
   LayoutDashboard, Bot, BarChart3, History, Wallet, Settings,
   CreditCard, Users, ChevronLeft, ChevronRight, LogOut, Crown,
   Sun, Moon, Monitor, BookOpen, MessageCircle, Copy, DollarSign, Brain, Activity, Bell, Bitcoin, Zap, Send,
-  TrendingUp, Menu, X, ShoppingBag
+  TrendingUp, Menu, X, ShoppingBag, Sparkles
 } from 'lucide-react'
 
 export default function DashboardLayout() {
@@ -76,6 +76,9 @@ export default function DashboardLayout() {
     { icon: Bot, label: 'Robots de Trading', href: '/dashboard/bots', highlight: true },
     { icon: TrendingUp, label: 'Robots Forex MT4/MT5', href: '/dashboard/forex-robots', highlight: true },
     { icon: Zap, label: 'Deriv SmartTrader', href: '/dashboard/deriv', highlight: true },
+    (isAdmin || platformSettings?.derivBotBuilderEnabled !== false)
+      ? { icon: Sparkles, label: 'Bot Builder', href: '/dashboard/bot-builder', highlight: true }
+      : null,
     { icon: ShoppingBag, label: 'Marketplace Robots', href: '/dashboard/shop', highlight: true },
     { icon: Bitcoin, label: 'Binance & Bybit', href: '/dashboard/binance' },
     { icon: Activity, label: 'Scanner IA', href: aiScannerUrl, external: true, highlight: true },

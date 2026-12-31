@@ -5,7 +5,7 @@ import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Badge } from '../../components/ui/badge'
 import { adminDerivAPI, settingsAPI } from '../../lib/api'
-import BotBuilder from '../../components/deriv/BotBuilder'
+import RoyalbotBotBuilder from '../../components/deriv/blockly-builder/RoyalbotBotBuilder'
 import {
   Bot, Plus, ShieldCheck, Clock, CheckCircle2, XCircle, Trash2,
   Edit, RefreshCw, ExternalLink, Settings, Activity, Users, Layers,
@@ -484,10 +484,10 @@ export default function AdminDeriv() {
         </button>
       </div>
 
-      {/* ── TAB 0 : BOT BUILDER STUDIO (Deriv Visual Builder) ─────────── */}
+      {/* ── TAB 0 : ROYALBOT BOT BUILDER (GOOGLE BLOCKLY × DERIV) ────── */}
       {activeTab === 'builder' && (
         <div className="space-y-4">
-          <BotBuilder initialBot={builderBot} onBotPublished={loadData} />
+          <RoyalbotBotBuilder />
         </div>
       )}
 
