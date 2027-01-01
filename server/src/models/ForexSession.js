@@ -12,6 +12,7 @@ const forexTradeSchema = new mongoose.Schema({
   closePrice: { type: Number, default: 0 },
   pnl: { type: Number, default: 0 },
   status: { type: String, enum: ['open', 'won', 'lost', 'closed'], default: 'open' },
+  gridLevel: { type: Number, default: 1 },
   signalReason: { type: String, default: '' },
   openedAt: { type: Date, default: Date.now },
   closedAt: { type: Date },
@@ -47,6 +48,11 @@ const forexSessionSchema = new mongoose.Schema({
   lastCheckAt: { type: Date },
   lastError: { type: String, default: '' },
   beMovedTickets: { type: [String], default: [] },
+  gridEnabled: { type: Boolean, default: false },
+  gridMaxLevels: { type: Number, default: 1 },
+  gridStepPips: { type: Number, default: 0 },
+  gridAnchorPrice: { type: Number, default: 0 },
+  gridTpPips: { type: Number, default: 0 },
 
   trades: { type: [forexTradeSchema], default: [] },
   logs: {

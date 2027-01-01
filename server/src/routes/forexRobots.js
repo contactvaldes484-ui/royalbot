@@ -474,16 +474,22 @@ router.post('/sessions/start', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Ce compte utilise un mot de passe investisseur (lecture seule). Connectez le mot de passe trading.' });
     }
 
-    const cleanLot = Math.max(0.01, Math.min(50, Number(lotSize || 0.01)));
-    const cleanMaxTrades = Math.max(1, Math.min(100, parseInt(maxTradesPerDay || 3, 10)));
+    const cleanLot = Math.max(0.01, Math.min(50, Number(lotSize || robot.defaultLot || 0.01)));
+    const cleanMaxTrades = Math.max(1, Math.min(100, parseInt(maxTradesPerDay || robot.defaultMaxTradesPerDay || 3, 10)));
     const cleanAutoSlTp = autoSlTp !== false && autoSlTp !== 'false';
-    const cleanSl = Math.max(3, Math.min(500, Number(slPips || 18)));
-    const cleanTp = Math.max(2, Math.min(500, Number(tpPips || 7)));
-    const rawSym = String(symbol || 'AUTO').toUpperCase().replace(/[^A-Z0-9._-]/g, '');
+    const cleanSl = Math.max(3, Math.min(500, Number(slPips || robot.defaultSlPips || 18)));
+    const cleanTp = Math.max(2, Math.min(500, Number(tpPips || robot.defaultTpPips || 7)));
+    const isSingleAssetRobot = Array.isArray(robot.allowedPairs) && robot.allowedPairs.length === 1;
+    const rawSym = isSingleAssetRobot
+      ? String(robot.allowedPairs[0]).toUpperCase()
+      : String(symbol || robot.defaultPair || 'AUTO').toUpperCase().replace(/[^A-Z0-9._-]/g, '');
     const cleanSymbol = rawSym === 'ALL' ? 'AUTO' : (rawSym || 'AUTO');
-    const cleanPairs = Array.isArray(pairs) && pairs.length
-      ? pairs.map((p) => String(p).toUpperCase().replace(/[^A-Z0-9._-]/g, '')).filter(Boolean)
-      : (robot.allowedPairs?.length ? robot.allowedPairs : forexEngine.ALL_FOREX_PAIRS);
+    const cleanPairs = isSingleAssetRobot
+      ? [cleanSymbol]
+      : (Array.isArray(pairs) && pairs.length
+        ? pairs.map((p) => String(p).toUpperCase().replace(/[^A-Z0-9._-]/g, '')).filter(Boolean)
+        : (robot.allowedPairs?.length ? robot.allowedPairs : forexEngine.ALL_FOREX_PAIRS));
+    const isGridStrategy = robot.strategyKey === 'smart_grid_m5' || robot.strategyKey === 'gold_apex_m5';
 
     const session = await ForexSession.create({
       user: req.user._id,
@@ -499,6 +505,8 @@ router.post('/sessions/start', authenticate, async (req, res) => {
       autoSlTp: cleanAutoSlTp,
       slPips: cleanSl,
       tpPips: cleanTp,
+      gridEnabled: isGridStrategy,
+      gridMaxLevels: robot.strategyKey === 'smart_grid_m5' ? 3 : (robot.strategyKey === 'gold_apex_m5' ? 2 : 1),
       status: 'running',
       lastTradeDate: new Date().toISOString().slice(0, 10),
       lastSignal: cleanSymbol === 'AUTO'
@@ -536,8 +544,13 @@ router.patch('/sessions/:id/settings', authenticate, async (req, res) => {
     if (maxTradesPerDay !== undefined) session.maxTradesPerDay = Math.max(1, Math.min(100, parseInt(maxTradesPerDay, 10)));
     if (lotSize !== undefined) session.lotSize = Math.max(0.01, Math.min(50, Number(lotSize)));
     if (symbol !== undefined && String(symbol).trim()) {
-      const cleanSym = String(symbol).toUpperCase().replace(/[^A-Z0-9._-]/g, '');
-      session.symbol = cleanSym === 'ALL' ? 'AUTO' : cleanSym;
+      if (session.robotSlug === 'royal-m5-gold-apex') {
+        session.symbol = 'XAUUSD';
+        session.pairs = ['XAUUSD'];
+      } else {
+        const cleanSym = String(symbol).toUpperCase().replace(/[^A-Z0-9._-]/g, '');
+        session.symbol = cleanSym === 'ALL' ? 'AUTO' : cleanSym;
+      }
     }
 
     session.logs.unshift({
@@ -772,6 +785,7 @@ router.post('/admin/robots', authenticate, requireAdmin, async (req, res) => {
       defaultPair = 'EURUSD',
       allowedPairs,
       defaultLot = 0.01,
+      minCapitalUsd = 10,
       defaultSlPips = 18,
       defaultTpPips = 7,
       defaultMaxTradesPerDay = 8,
@@ -810,6 +824,7 @@ router.post('/admin/robots', authenticate, requireAdmin, async (req, res) => {
         ? allowedPairs
         : ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', 'USDCHF', 'EURJPY', 'GBPJPY', 'XAUUSD'],
       defaultLot: Number(defaultLot || 0.01),
+      minCapitalUsd: Math.max(1, Number(minCapitalUsd || 10)),
       defaultSlPips: Number(defaultSlPips || 18),
       defaultTpPips: Number(defaultTpPips || 7),
       defaultMaxTradesPerDay: Number(defaultMaxTradesPerDay || 8),
@@ -840,7 +855,7 @@ router.put('/admin/robots/:id', authenticate, requireAdmin, async (req, res) => 
     const editable = [
       'name', 'subtitle', 'strategyKey', 'strategyDescription', 'strategyLogic',
       'indicators', 'winRate', 'profitFactor', 'backtestSummary',
-      'defaultPair', 'allowedPairs', 'defaultLot', 'defaultSlPips',
+      'defaultPair', 'allowedPairs', 'defaultLot', 'minCapitalUsd', 'defaultSlPips',
       'defaultTpPips', 'defaultMaxTradesPerDay', 'platformSupport', 'isActive',
     ];
     for (const k of editable) {
@@ -882,18 +897,22 @@ router.post('/admin/robots/:id/backtest', authenticate, requireAdmin, async (req
   try {
     const robot = await ForexRobot.findById(req.params.id).lean();
     if (!robot) return res.status(404).json({ error: 'Robot introuvable' });
-    const pairs = Array.isArray(req.body?.pairs) && req.body.pairs.length
-      ? req.body.pairs
-      : ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD'];
+    const pairs = Array.isArray(robot.allowedPairs) && robot.allowedPairs.length === 1
+      ? robot.allowedPairs
+      : (Array.isArray(req.body?.pairs) && req.body.pairs.length
+        ? req.body.pairs
+        : ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD']);
 
     let totalTrades = 0, wins = 0, losses = 0, netPips = 0;
     for (const sym of pairs) {
       const bars = await candleProvider.getCandles(sym, '5m', { count: 1500 });
       const pip = sym.includes('JPY') ? 0.01 : sym === 'XAUUSD' ? 0.1 : 0.0001;
-      const spread = (sym === 'EURUSD' ? 0.7 : 1.0) * pip;
+      const spread = (sym === 'EURUSD' ? 0.7 : sym === 'XAUUSD' ? 2.0 : 1.0) * pip;
       let pos = null;
+      const dayTrades = new Map();
       for (let i = 215; i < bars.length - 1; i++) {
         const b = bars[i];
+        const dk = new Date(b.t * 1000).toISOString().slice(0, 10);
         if (pos) {
           if (pos.side === 'BUY') {
             if (b.low <= pos.sl) { const pnl = (pos.sl - pos.entry) / pip; if (pnl >= 0) wins++; else losses++; totalTrades++; netPips += pnl; pos = null; }
@@ -906,11 +925,12 @@ router.post('/admin/robots/:id/backtest', authenticate, requireAdmin, async (req
           }
           continue;
         }
-        const evalRes = forexEngine.evaluateM5Signal(robot, bars.slice(0, i + 2));
+        const evalRes = forexEngine.evaluateM5Signal(robot, bars.slice(0, i + 2), sym, { tradesToday: dayTrades.get(dk) || 0 });
         if (evalRes.signal) {
           const entry = evalRes.signal === 'BUY' ? bars[i + 1].open + spread * 0.5 : bars[i + 1].open - spread * 0.5;
-          const tpDist = Number(robot.defaultTpPips || 7) * pip;
-          const slDist = Number(robot.defaultSlPips || 18) * pip;
+          const tpDist = Number(evalRes.autoTpPips || robot.defaultTpPips || 7) * pip;
+          const slDist = Number(evalRes.autoSlPips || robot.defaultSlPips || 18) * pip;
+          dayTrades.set(dk, (dayTrades.get(dk) || 0) + 1);
           pos = {
             side: evalRes.signal,
             entry,

@@ -29,9 +29,9 @@ export default function AdminForexRobots() {
   // Add / Edit robot modal
   const [editingRobot, setEditingRobot] = useState(null) // null = closed, {} = new, or robot doc
   const [robotForm, setRobotForm] = useState({
-    name: '', subtitle: 'Scalping M5 MT4/MT5', strategyDescription: '', strategyLogic: '',
-    winRate: 82, defaultPair: 'EURUSD', defaultLot: 0.01, defaultSlPips: 18,
-    defaultTpPips: 7, defaultMaxTradesPerDay: 8, platformSupport: 'both',
+    name: '', subtitle: 'Scalping M5 MT4/MT5', strategyKey: 'macro_dip_m5', strategyDescription: '', strategyLogic: '',
+    winRate: 82, defaultPair: 'AUTO', defaultLot: 0.01, minCapitalUsd: 10, defaultSlPips: 18,
+    defaultTpPips: 7, defaultMaxTradesPerDay: 5, platformSupport: 'both',
     robotFileName: '', robotFileMime: '', robotFileData: '', isActive: true,
   })
   const [savingRobot, setSavingRobot] = useState(false)
@@ -87,9 +87,9 @@ export default function AdminForexRobots() {
   const openNewRobot = () => {
     setEditingRobot({})
     setRobotForm({
-      name: '', subtitle: 'Scalping M5 (MT4/MT5)', strategyDescription: '', strategyLogic: '',
-      winRate: 82, defaultPair: 'EURUSD', defaultLot: 0.01, defaultSlPips: 18,
-      defaultTpPips: 7, defaultMaxTradesPerDay: 8, platformSupport: 'both',
+      name: '', subtitle: 'Scalping M5 (MT4/MT5)', strategyKey: 'macro_dip_m5', strategyDescription: '', strategyLogic: '',
+      winRate: 82, defaultPair: 'AUTO', defaultLot: 0.01, minCapitalUsd: 10, defaultSlPips: 18,
+      defaultTpPips: 7, defaultMaxTradesPerDay: 5, platformSupport: 'both',
       robotFileName: '', robotFileMime: '', robotFileData: '', isActive: true,
     })
   }
@@ -99,14 +99,16 @@ export default function AdminForexRobots() {
     setRobotForm({
       name: r.name || '',
       subtitle: r.subtitle || '',
+      strategyKey: r.strategyKey || 'macro_dip_m5',
       strategyDescription: r.strategyDescription || '',
       strategyLogic: r.strategyLogic || '',
       winRate: r.winRate || 82,
-      defaultPair: r.defaultPair || 'EURUSD',
+      defaultPair: r.defaultPair || 'AUTO',
       defaultLot: r.defaultLot || 0.01,
+      minCapitalUsd: r.minCapitalUsd || 10,
       defaultSlPips: r.defaultSlPips || 18,
       defaultTpPips: r.defaultTpPips || 7,
-      defaultMaxTradesPerDay: r.defaultMaxTradesPerDay || 8,
+      defaultMaxTradesPerDay: r.defaultMaxTradesPerDay || 5,
       platformSupport: r.platformSupport || 'both',
       robotFileName: r.robotFileName || '',
       robotFileMime: r.robotFileMime || '',
@@ -171,7 +173,10 @@ export default function AdminForexRobots() {
     setBacktestingId(r._id)
     setBacktestResult(null)
     try {
-      const { data } = await forexRobotsAPI.adminBacktestRobot(r._id, ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD'])
+      const targetPairs = Array.isArray(r.allowedPairs) && r.allowedPairs.length === 1
+        ? r.allowedPairs
+        : ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD']
+      const { data } = await forexRobotsAPI.adminBacktestRobot(r._id, targetPairs)
       setBacktestResult({ name: r.name, ...data })
     } catch (err) {
       setMsg({ type: 'error', text: err.response?.data?.error || err.message })
@@ -349,6 +354,7 @@ export default function AdminForexRobots() {
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-bold text-sm">{r.name}</span>
                   <Badge className="text-[10px] bg-cyan-500/20 text-cyan-300">M5</Badge>
+                  <Badge className="text-[10px] bg-emerald-500/20 text-emerald-300">Min ${r.minCapitalUsd || 10}</Badge>
                   <Badge variant="outline" className="text-[10px] uppercase">{r.platformSupport}</Badge>
                   <Badge variant="success" className="text-[10px]">WR {Number(r.winRate || 80).toFixed(2)}%</Badge>
                   {r.robotFileName && (
@@ -489,6 +495,24 @@ export default function AdminForexRobots() {
             </div>
 
             <div>
+              <label className="font-semibold block mb-1">Moteur de Stratégie M5</label>
+              <select
+                value={robotForm.strategyKey}
+                onChange={(e) => setRobotForm(f => ({ ...f, strategyKey: e.target.value }))}
+                className="w-full h-9 px-2.5 rounded-md border bg-background"
+              >
+                <option value="smart_grid_m5">Smart Grid Protégé M5 (Multi-Paires Auto)</option>
+                <option value="gold_apex_m5">Gold XAUUSD Apex M5 (Or uniquement · ≥1 trade/j)</option>
+                <option value="macro_dip_m5">Macro Dip Sniper M5</option>
+                <option value="bb_zscore_m5">BB Z-Score Snap M5</option>
+                <option value="ema_pullback_m5">EMA Pullback M5</option>
+                <option value="stoch_trend_m5">Stoch-EMA50 Trend Scalp M5</option>
+                <option value="ea_file_m5">Fichier EA MT4/MT5 (.ex4/.ex5/.mq4/.mq5)</option>
+                <option value="custom_m5">Stratégie personnalisée M5</option>
+              </select>
+            </div>
+
+            <div>
               <label className="font-semibold block mb-1">Description</label>
               <Input value={robotForm.strategyDescription} onChange={(e) => setRobotForm(f => ({ ...f, strategyDescription: e.target.value }))} />
             </div>
@@ -527,6 +551,10 @@ export default function AdminForexRobots() {
               <div>
                 <label className="font-semibold block mb-1">Max Trades/j</label>
                 <Input type="number" value={robotForm.defaultMaxTradesPerDay} onChange={(e) => setRobotForm(f => ({ ...f, defaultMaxTradesPerDay: Number(e.target.value) }))} />
+              </div>
+              <div>
+                <label className="font-semibold block mb-1">Capital min ($)</label>
+                <Input type="number" min="1" value={robotForm.minCapitalUsd} onChange={(e) => setRobotForm(f => ({ ...f, minCapitalUsd: Number(e.target.value) }))} />
               </div>
             </div>
 

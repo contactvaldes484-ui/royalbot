@@ -174,12 +174,13 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
       setMsg({ type: 'success', text: data.message || 'Compte Démo Live M5 ($10,000) prêt gratuitement !' })
       await loadAll()
       if (robotToOpenAfter && data.account?._id) {
+        const isSingleAsset = Array.isArray(robotToOpenAfter.allowedPairs) && robotToOpenAfter.allowedPairs.length === 1
         setLaunchRobot(robotToOpenAfter)
         setLaunchCfg({
           accountId: data.account._id,
-          symbol: 'AUTO',
+          symbol: isSingleAsset ? robotToOpenAfter.allowedPairs[0] : (robotToOpenAfter.defaultPair || 'AUTO'),
           lotSize: robotToOpenAfter.defaultLot || 0.01,
-          maxTradesPerDay: 3,
+          maxTradesPerDay: robotToOpenAfter.defaultMaxTradesPerDay || 3,
           autoSlTp: true,
           slPips: robotToOpenAfter.defaultSlPips || 18,
           tpPips: robotToOpenAfter.defaultTpPips || 7,
@@ -212,12 +213,13 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
       await handleActivateDemo(robot)
       return
     }
+    const isSingleAsset = Array.isArray(robot.allowedPairs) && robot.allowedPairs.length === 1
     setLaunchRobot(robot)
     setLaunchCfg({
       accountId: accounts[0]._id,
-      symbol: 'AUTO',
+      symbol: isSingleAsset ? robot.allowedPairs[0] : (robot.defaultPair || 'AUTO'),
       lotSize: robot.defaultLot || 0.01,
-      maxTradesPerDay: 3,
+      maxTradesPerDay: robot.defaultMaxTradesPerDay || 3,
       autoSlTp: true,
       slPips: robot.defaultSlPips || 18,
       tpPips: robot.defaultTpPips || 7,
@@ -359,8 +361,8 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
             </div>
             <p className="text-xs text-muted-foreground">
               {subInfo.hasAccess
-                ? `Testez librement nos 4 robots M5 (≥ 80% win rate) en Démo Live sur les vraies cotations du marché, ou connectez votre vrai broker MT4/MT5 via MetaApi.${subInfo.endDate && !subInfo.isFree ? ` Abonnement actif jusqu'au ${new Date(subInfo.endDate).toLocaleDateString('fr-FR')}.` : ''}`
-                : 'Testez gratuitement nos 4 robots M5 sur les vraies bougies du marché avec un Compte Démo Live ($10 000). L\'abonnement mensuel s\'applique uniquement si vous connectez votre propre broker MT4/MT5 réel.'}
+                ? `Testez librement nos ${robots.length || 6} robots scalping M5 (incluant Smart Grid Multi-Paires & Gold XAUUSD Exclusif, tous compatibles dès $10 de capital) en Démo Live sur les vraies cotations du marché, ou connectez votre vrai broker MT4/MT5 via MetaApi.${subInfo.endDate && !subInfo.isFree ? ` Abonnement actif jusqu'au ${new Date(subInfo.endDate).toLocaleDateString('fr-FR')}.` : ''}`
+                : `Testez gratuitement nos ${robots.length || 6} robots scalping M5 (dès $10 de capital minimum, lot standard 0.01) sur les vraies bougies du marché avec un Compte Démo Live ($10 000). L'abonnement mensuel s'applique uniquement si vous connectez votre propre broker MT4/MT5 réel.`}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -509,17 +511,39 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
         </Card>
       )}
 
-      {/* ── GRILLE DES 4 ROBOTS FOREX SCALPING M5 (WIN RATE >= 80%) + EA UPLOADÉS ── */}
+      {/* ── GRILLE DES ROBOTS FOREX SCALPING M5 (INCL. SMART GRID & GOLD XAUUSD, CAPITAL MIN $10) ── */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        {robots.map((r) => (
-          <Card key={r._id} className="relative overflow-hidden border-2 border-cyan-500/25 hover:border-cyan-400/50 transition-all">
+        {robots.map((r) => {
+          const isGoldOnly = r.strategyKey === 'gold_apex_m5' || (Array.isArray(r.allowedPairs) && r.allowedPairs.length === 1 && r.allowedPairs[0] === 'XAUUSD')
+          const isSmartGrid = r.strategyKey === 'smart_grid_m5'
+          return (
+          <Card key={r._id} className={`relative overflow-hidden border-2 transition-all ${
+            isGoldOnly
+              ? 'border-amber-500/45 hover:border-amber-400/80 bg-gradient-to-br from-amber-500/5 via-background to-yellow-500/5'
+              : isSmartGrid
+                ? 'border-violet-500/45 hover:border-violet-400/80 bg-gradient-to-br from-violet-500/5 via-background to-cyan-500/5'
+                : 'border-cyan-500/25 hover:border-cyan-400/50'
+          }`}>
             <CardHeader className="pb-3">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <div className="flex items-center gap-2 flex-wrap mb-1">
+                  <div className="flex items-center gap-1.5 flex-wrap mb-1">
                     <Badge className="bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-[10px]">
                       <Clock className="h-3 w-3 mr-1" /> M5 (5 min)
                     </Badge>
+                    <Badge className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
+                      Capital min : ${r.minCapitalUsd || 10}
+                    </Badge>
+                    {isGoldOnly && (
+                      <Badge className="bg-amber-500/25 text-amber-300 border border-amber-500/40 text-[10px] font-bold">
+                        🥇 GOLD XAUUSD · ≥1 trade/j
+                      </Badge>
+                    )}
+                    {isSmartGrid && (
+                      <Badge className="bg-violet-500/25 text-violet-300 border border-violet-500/40 text-[10px] font-bold">
+                        ⚡ Grid Protégé Auto
+                      </Badge>
+                    )}
                     <Badge variant="outline" className="text-[10px] uppercase">
                       {r.platformSupport === 'both' ? 'MT4 & MT5' : r.platformSupport}
                     </Badge>
@@ -552,22 +576,26 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
                   </span>
                 ))}
               </div>
-              <div className="grid grid-cols-4 gap-2 p-2.5 rounded-lg bg-muted/40 text-center text-[11px]">
+              <div className="grid grid-cols-5 gap-1.5 p-2.5 rounded-lg bg-muted/40 text-center text-[11px]">
                 <div>
-                  <span className="text-[10px] text-muted-foreground block">Paire défaut</span>
-                  <span className="font-mono font-bold">{r.defaultPair}</span>
+                  <span className="text-[10px] text-muted-foreground block">Marché</span>
+                  <span className="font-mono font-bold">{r.defaultPair === 'AUTO' ? 'AUTO 9' : r.defaultPair}</span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-muted-foreground block">Lot défaut</span>
+                  <span className="text-[10px] text-muted-foreground block">Lot std</span>
                   <span className="font-mono font-bold">{r.defaultLot}</span>
                 </div>
                 <div>
                   <span className="text-[10px] text-muted-foreground block">SL / TP</span>
-                  <span className="font-mono font-bold">{r.defaultSlPips}/{r.defaultTpPips}p</span>
+                  <span className="font-mono font-bold">Auto</span>
                 </div>
                 <div>
                   <span className="text-[10px] text-muted-foreground block">Max/jour</span>
                   <span className="font-mono font-bold">{r.defaultMaxTradesPerDay}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-muted-foreground block">Min. Cap</span>
+                  <span className="font-mono font-bold text-emerald-400">${r.minCapitalUsd || 10}</span>
                 </div>
               </div>
 
@@ -579,12 +607,13 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
               >
                 <Play className="h-3.5 w-3.5 mr-1.5" />
                 {accounts.length > 0
-                  ? 'Configurer Lot, SL/TP, Paire & Lancer (M5)'
+                  ? (isGoldOnly ? 'Configurer Lot, SL/TP & Lancer Gold M5' : 'Configurer Lot, SL/TP, Paire & Lancer (M5)')
                   : 'Tester gratuitement en Démo Live M5 ($10 000)'}
               </Button>
             </CardContent>
           </Card>
-        ))}
+          )
+        })}
       </div>
 
       {/* ── SESSIONS ACTIVES & TRADES EXÉCUTÉS SUR MT4/MT5 ── */}
@@ -632,6 +661,7 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
                         className="h-7 text-xs border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/10"
                         onClick={() => setEditSessionModal({
                           sessionId: s._id,
+                          robotSlug: s.robotSlug || '',
                           robotName: s.robotName,
                           symbol: s.symbol || 'AUTO',
                           autoSlTp: s.autoSlTp !== false,
@@ -677,7 +707,14 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
                           const curPx = t.status === 'open' ? (t.currentPrice || t.entryPrice) : (t.closePrice || t.currentPrice || '—')
                           return (
                           <tr key={t.ticket || idx} className="border-b border-slate-900">
-                            <td className="py-1 pr-2">#{String(t.ticket).slice(-6)}</td>
+                            <td className="py-1 pr-2">
+                              #{String(t.ticket).slice(-6)}
+                              {t.gridLevel > 1 && (
+                                <span className="ml-1 px-1 py-0.5 rounded text-[9px] bg-violet-500/25 text-violet-300 font-bold">
+                                  G{t.gridLevel}
+                                </span>
+                              )}
+                            </td>
                             <td className={`py-1 pr-2 font-bold ${t.side === 'BUY' ? 'text-emerald-400' : 'text-red-400'}`}>{t.side}</td>
                             <td className="py-1 pr-2">{t.symbol}</td>
                             <td className="py-1 pr-2">{t.lotSize}</td>
@@ -745,7 +782,9 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
                 <TrendingUp className="h-5 w-5 text-cyan-400" />
                 <div>
                   <h3 className="font-bold text-sm">{launchRobot.name}</h3>
-                  <span className="text-[11px] text-cyan-400 font-mono">Timeframe verrouillé : M5 (5 minutes) • Winrate {launchRobot.winRate}%</span>
+                  <span className="text-[11px] text-cyan-400 font-mono">
+                    M5 (5 min) • Winrate {launchRobot.winRate}% • Capital min : ${launchRobot.minCapitalUsd || 10}
+                  </span>
                 </div>
               </div>
               <button type="button" onClick={() => setLaunchRobot(null)}><X className="h-4 w-4" /></button>
@@ -769,22 +808,32 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
               </div>
 
               <div>
-                <label className="font-semibold block mb-1">Paires surveillées (Scan automatique) *</label>
+                <label className="font-semibold block mb-1">
+                  {Array.isArray(launchRobot.allowedPairs) && launchRobot.allowedPairs.length === 1
+                    ? 'Marché dédié (verrouillé)'
+                    : 'Paires surveillées (Scan automatique) *'}
+                </label>
                 <select
                   value={launchCfg.symbol}
                   onChange={(e) => setLaunchCfg(c => ({ ...c, symbol: e.target.value }))}
                   className="w-full h-9 px-3 rounded-md border bg-background text-xs font-mono font-bold"
                 >
-                  <option value="AUTO">🌐 Toutes les paires — Scan Auto M5 (Recommandé · ~3 trades/j)</option>
+                  {!(Array.isArray(launchRobot.allowedPairs) && launchRobot.allowedPairs.length === 1) && (
+                    <option value="AUTO">🌐 Toutes les paires — Scan Auto M5 (Recommandé)</option>
+                  )}
                   {(launchRobot.allowedPairs?.length ? launchRobot.allowedPairs : FOREX_PAIRS).map((p) => (
-                    <option key={p} value={p}>{p} uniquement (M5)</option>
+                    <option key={p} value={p}>
+                      {p === 'XAUUSD' && launchRobot.allowedPairs?.length === 1
+                        ? '🥇 XAUUSD — Or / Gold uniquement (M5 · ≥ 1 trade/jour garanti)'
+                        : `${p} uniquement (M5)`}
+                    </option>
                   ))}
                 </select>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-semibold block mb-1">Taille du Lot *</label>
+                  <label className="font-semibold block mb-1">Taille du Lot (std 0.01 · dès $10) *</label>
                   <Input
                     type="number"
                     min="0.01"
@@ -797,7 +846,7 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
                   />
                 </div>
                 <div>
-                  <label className="font-semibold block mb-1">Max Trades / Jour (moy. 3/j) *</label>
+                  <label className="font-semibold block mb-1">Max Trades / Jour (programmable) *</label>
                   <Input
                     type="number"
                     min="1"
@@ -892,13 +941,20 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
                 <label className="font-semibold block mb-1">Paires surveillées</label>
                 <select
                   value={editSessionModal.symbol}
+                  disabled={editSessionModal.robotSlug === 'royal-m5-gold-apex'}
                   onChange={(e) => setEditSessionModal(m => ({ ...m, symbol: e.target.value }))}
-                  className="w-full h-9 px-3 rounded-md border bg-background text-xs font-mono font-bold"
+                  className="w-full h-9 px-3 rounded-md border bg-background text-xs font-mono font-bold disabled:opacity-60"
                 >
-                  <option value="AUTO">🌐 Toutes les paires — Scan Auto M5</option>
-                  {FOREX_PAIRS.map((p) => (
-                    <option key={p} value={p}>{p} uniquement</option>
-                  ))}
+                  {editSessionModal.robotSlug === 'royal-m5-gold-apex' ? (
+                    <option value="XAUUSD">🥇 XAUUSD uniquement (Or / Gold M5)</option>
+                  ) : (
+                    <>
+                      <option value="AUTO">🌐 Toutes les paires — Scan Auto M5</option>
+                      {FOREX_PAIRS.map((p) => (
+                        <option key={p} value={p}>{p} uniquement</option>
+                      ))}
+                    </>
+                  )}
                 </select>
               </div>
 
@@ -1048,7 +1104,7 @@ export default function ForexMt4Mt5Section({ onSubscriptionChange }) {
             </div>
 
             <p className="text-xs text-muted-foreground">
-              Débloquez la connexion MetaApi MT4/MT5 et les 4 robots scalping M5 vérifiés ≥ 80% de réussite pour 30 jours.
+              Débloquez la connexion MetaApi MT4/MT5 et nos {robots.length || 6} robots scalping M5 (incluant Smart Grid Multi-Paires &amp; Gold XAUUSD Exclusif, compatibles dès $10) pour 30 jours.
             </p>
 
             <div className="space-y-3 text-xs">

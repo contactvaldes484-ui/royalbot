@@ -7,7 +7,7 @@ const forexRobotSchema = new mongoose.Schema({
   timeframe: { type: String, enum: ['5m'], default: '5m' }, // Strictly 5m scalping
   strategyKey: {
     type: String,
-    enum: ['bb_zscore_m5', 'ema_pullback_m5', 'macro_dip_m5', 'stoch_trend_m5', 'ea_file_m5', 'custom_m5'],
+    enum: ['bb_zscore_m5', 'ema_pullback_m5', 'macro_dip_m5', 'stoch_trend_m5', 'smart_grid_m5', 'gold_apex_m5', 'ea_file_m5', 'custom_m5'],
     default: 'custom_m5',
   },
   strategyDescription: { type: String, default: '' },
@@ -27,6 +27,7 @@ const forexRobotSchema = new mongoose.Schema({
     default: ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', 'USDCHF', 'EURJPY', 'GBPJPY', 'XAUUSD'],
   },
   defaultLot: { type: Number, default: 0.01 },
+  minCapitalUsd: { type: Number, default: 10 }, // Compatible petits comptes dès $10
   defaultSlPips: { type: Number, default: 20 },
   defaultTpPips: { type: Number, default: 8 },
   defaultMaxTradesPerDay: { type: Number, default: 8 },
