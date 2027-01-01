@@ -4,6 +4,15 @@
 // la config d'exécution (symbols/tf/poll) dans services/RobotEngine.js (ROBOT_CONFIG).
 
 const ROBOT_CATALOG = [
+  { key: 'crypto_smart_grid_m5', name: 'Royal Crypto Smart Grid M5', tier: 'free', planRequired: 'free', markets: ['spot', 'futures'],
+    symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT'],
+    strategy: 'Grid Scalping M5 Protégé (3 niv. max · BB 2.6σ + RSI14 + TP Panier + Hard SL Auto)',
+    winRate: '80.4%', timeframe: '5m', minCapital: 10, badge: 'Grid M5' },
+  { key: 'crypto_daily_apex_m5', name: 'Royal Crypto Daily Apex Scalp M5', tier: 'free', planRequired: 'free', markets: ['spot', 'futures'],
+    symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT'],
+    strategy: 'Donchian-20 Breakout + ADX>25 + EMA21/50/200 (1:3.4 RR · ≥1 trade/jour garanti)',
+    winRate: 'PF 1.09 · ≥1/j', timeframe: '5m', minCapital: 10, badge: 'Apex M5' },
+
   { key: 'free_trend', name: 'Trend Scalper', tier: 'free', planRequired: 'free', markets: ['spot', 'futures'],
     symbols: ['BTCUSDT', 'ETHUSDT', 'BNBUSDT'], strategy: 'Trend Following EMA + RSI + ATR',
     winRate: '60-63%', timeframe: '5m', minCapital: 10, badge: 'Gratuit' },

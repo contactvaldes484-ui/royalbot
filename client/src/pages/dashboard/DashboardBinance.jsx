@@ -69,9 +69,23 @@ export default function DashboardBinance() {
   const [selectedAccount, setSelectedAccount] = useState('')
   const [selectedRobot, setSelectedRobot] = useState('')
   const [launchMarket, setLaunchMarket] = useState('spot')
-  const [robotSettings, setRobotSettings] = useState({ riskPercent: 1, maxOpenTrades: 2, leverage: 5, sizingMode: 'risk', fixedNotionalUsd: 10, lotMultiplier: 1 })
-  const [showSettings, setShowSettings] = useState(false)
+  const [robotSettings, setRobotSettings] = useState({
+    riskPercent: 1,
+    maxOpenTrades: 3,
+    maxTradesPerDay: 20,
+    leverage: 5,
+    sizingMode: 'lot',
+    lotSize: 0.01,
+    fixedNotionalUsd: 10,
+    lotMultiplier: 1,
+    autoSlTp: true,
+    slPercent: 1.5,
+    tpPercent: 2.5,
+  })
+  const [showSettings, setShowSettings] = useState(true)
   const [startLoading, setStartLoading] = useState(false)
+  const [editSessionModal, setEditSessionModal] = useState(null)
+  const [savingSessionEdit, setSavingSessionEdit] = useState(false)
 
   const showMsg = (type, text) => { setMessage({ type, text }); setTimeout(() => setMessage(null), 6000) }
 
@@ -322,10 +336,17 @@ export default function DashboardBinance() {
           maxOpenTrades: robotSettings.maxOpenTrades,
           leverage: launchMarket === 'futures' ? robotSettings.leverage : 1,
           sizingMode: robotSettings.sizingMode,
+          lotSize: robotSettings.sizingMode === 'lot' ? Number(robotSettings.lotSize || 0.01) : 0.01,
           fixedNotionalUsd: robotSettings.sizingMode === 'fixed' ? robotSettings.fixedNotionalUsd : undefined,
           lotMultiplier: robotSettings.sizingMode === 'multiplier' ? robotSettings.lotMultiplier : undefined,
+          autoSlTp: Boolean(robotSettings.autoSlTp),
+          slPercent: Number(robotSettings.slPercent || 1.5),
+          tpPercent: Number(robotSettings.tpPercent || 2.5),
         },
-        risk: { riskPercent: robotSettings.riskPercent },
+        risk: {
+          riskPercent: robotSettings.riskPercent,
+          maxTradesPerDay: Number(robotSettings.maxTradesPerDay || 20),
+        },
       }
       await binanceAPI.startSession(payload)
       showMsg('success', 'Robot lancé 🚀')
@@ -334,6 +355,31 @@ export default function DashboardBinance() {
       await fetchAll()
     } catch (err) { showMsg('error', err.response?.data?.error || 'Erreur au démarrage.') }
     finally { setStartLoading(false) }
+  }
+
+  const handleSaveSessionEdit = async (e) => {
+    e.preventDefault()
+    if (!editSessionModal) return
+    setSavingSessionEdit(true)
+    try {
+      await binanceAPI.updateSessionSettings(editSessionModal.sessionId, {
+        sizingMode: editSessionModal.sizingMode,
+        lotSize: Number(editSessionModal.lotSize || 0.01),
+        autoSlTp: Boolean(editSessionModal.autoSlTp),
+        slPercent: Number(editSessionModal.slPercent || 1.5),
+        tpPercent: Number(editSessionModal.tpPercent || 2.5),
+        maxTradesPerDay: Number(editSessionModal.maxTradesPerDay || 20),
+        maxOpenTrades: Number(editSessionModal.maxOpenTrades || 3),
+        leverage: Number(editSessionModal.leverage || 5),
+      })
+      showMsg('success', 'Paramètres Lot, SL & TP mis à jour ✅')
+      setEditSessionModal(null)
+      await fetchAll()
+    } catch (err) {
+      showMsg('error', err.response?.data?.error || 'Erreur lors de la mise à jour.')
+    } finally {
+      setSavingSessionEdit(false)
+    }
   }
 
   const handleStop = async (id) => {
@@ -888,13 +934,14 @@ export default function DashboardBinance() {
 
                   {showSettings && (
                     <div className="p-3 rounded-lg mb-4 space-y-3" style={{ border: `1px solid ${BN.border}` }}>
-                      {/* Mode d'ajustement des lots */}
+                      {/* Mode d'ajustement des lots (Lot standard 0.01 par défaut) */}
                       <div>
-                        <label className="text-xs flex items-center gap-1 mb-1.5" style={{ color: BN.sub }}><Coins className="h-3 w-3" /> Taille des lots</label>
+                        <label className="text-xs flex items-center gap-1 mb-1.5" style={{ color: BN.sub }}><Coins className="h-3 w-3" /> Taille du Lot (Standard 0.01 par défaut)</label>
                         <div className="flex gap-2 flex-wrap">
                           {[
-                            { v: 'risk', l: 'Auto (risque %)' },
+                            { v: 'lot', l: 'Lot standard (0.01)' },
                             { v: 'fixed', l: 'Montant fixe (USDT)' },
+                            { v: 'risk', l: 'Auto (risque %)' },
                             { v: 'multiplier', l: 'Multiplicateur' },
                           ].map(o => (
                             <button key={o.v} type="button" onClick={() => setRobotSettings({ ...robotSettings, sizingMode: o.v })}
@@ -907,6 +954,12 @@ export default function DashboardBinance() {
                       </div>
 
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                        {robotSettings.sizingMode === 'lot' && (
+                          <div>
+                            <label className="text-xs" style={{ color: BN.sub }}>Lot (0.01 = 10 USDT)</label>
+                            <BnInput type="number" value={robotSettings.lotSize} onChange={e => setRobotSettings({ ...robotSettings, lotSize: +e.target.value })} className="h-8 text-xs font-mono" min={0.01} max={50} step={0.01} />
+                          </div>
+                        )}
                         {robotSettings.sizingMode === 'risk' && (
                           <div><label className="text-xs" style={{ color: BN.sub }}>Risque % / trade</label><BnInput type="number" value={robotSettings.riskPercent} onChange={e => setRobotSettings({ ...robotSettings, riskPercent: +e.target.value })} className="h-8 text-xs" min={0.1} max={10} step={0.1} /></div>
                         )}
@@ -920,11 +973,51 @@ export default function DashboardBinance() {
                           </>
                         )}
                         <div><label className="text-xs" style={{ color: BN.sub }}>Max trades simult.</label><BnInput type="number" value={robotSettings.maxOpenTrades} onChange={e => setRobotSettings({ ...robotSettings, maxOpenTrades: +e.target.value })} className="h-8 text-xs" min={1} max={10} /></div>
+                        <div><label className="text-xs" style={{ color: BN.sub }}>Max trades / jour</label><BnInput type="number" value={robotSettings.maxTradesPerDay} onChange={e => setRobotSettings({ ...robotSettings, maxTradesPerDay: +e.target.value })} className="h-8 text-xs" min={1} max={200} /></div>
                         {launchMarket === 'futures' && (
                           <div><label className="text-xs flex items-center gap-1" style={{ color: BN.sub }}><Gauge className="h-3 w-3" />Levier</label><BnInput type="number" value={robotSettings.leverage} onChange={e => setRobotSettings({ ...robotSettings, leverage: +e.target.value })} className="h-8 text-xs" min={1} max={50} /></div>
                         )}
                       </div>
-                      <p className="text-[11px]" style={{ color: BN.sub }}>💡 Dépôt minimum : <strong style={{ color: BN.text }}>10 USDT</strong>. Le Stop Loss est toujours appliqué automatiquement.</p>
+
+                      {/* Stop Loss & Take Profit Automatique ou Personnalisé */}
+                      <div className="p-2.5 rounded-lg space-y-2" style={{ background: BN.surface2, border: `1px solid ${BN.border}` }}>
+                        <label className="flex items-center gap-2 text-xs cursor-pointer" style={{ color: BN.text }}>
+                          <input
+                            type="checkbox"
+                            checked={robotSettings.autoSlTp !== false}
+                            onChange={(e) => setRobotSettings({ ...robotSettings, autoSlTp: e.target.checked })}
+                            className="accent-yellow-400"
+                          />
+                          <span className="font-semibold" style={{ color: BN.yellow }}>SL &amp; TP Automatique (ATR adaptatif)</span>
+                          <span className="text-[10px]" style={{ color: BN.sub }}>— décochez pour personnaliser votre SL et TP</span>
+                        </label>
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className="text-[11px]" style={{ color: BN.sub }}>Stop Loss (%) {robotSettings.autoSlTp ? '(auto)' : '*'}</label>
+                            <BnInput
+                              type="number"
+                              disabled={robotSettings.autoSlTp !== false}
+                              value={robotSettings.slPercent}
+                              onChange={e => setRobotSettings({ ...robotSettings, slPercent: +e.target.value })}
+                              className="h-8 text-xs font-mono disabled:opacity-45"
+                              min={0.2} max={25} step={0.1}
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[11px]" style={{ color: BN.sub }}>Take Profit (%) {robotSettings.autoSlTp ? '(auto)' : '*'}</label>
+                            <BnInput
+                              type="number"
+                              disabled={robotSettings.autoSlTp !== false}
+                              value={robotSettings.tpPercent}
+                              onChange={e => setRobotSettings({ ...robotSettings, tpPercent: +e.target.value })}
+                              className="h-8 text-xs font-mono disabled:opacity-45"
+                              min={0.2} max={50} step={0.1}
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <p className="text-[11px]" style={{ color: BN.sub }}>💡 Capital minimum : <strong style={{ color: BN.text }}>10 USDT</strong> · Lot standard : <strong style={{ color: BN.yellow }}>0.01</strong> (modifiable à tout moment). Le Stop Loss et le Take Profit sont toujours appliqués automatiquement.</p>
                     </div>
                   )}
 
@@ -1066,12 +1159,37 @@ export default function DashboardBinance() {
                           </div>
                         )}
 
-                        <div className="flex flex-wrap gap-1 mb-4">
-                          {(session.settings?.symbols || []).slice(0, 5).map(s => (
-                            <span key={s} className="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold" style={{ background: BN.surface2, color: BN.yellow }}>{s}</span>
+                        <div className="flex flex-wrap items-center gap-1.5 mb-3 text-[11px] font-mono" style={{ color: BN.sub }}>
+                          <span className="px-2 py-0.5 rounded" style={{ background: BN.surface2, color: BN.yellow }}>
+                            Lot {session.settings?.lotSize || 0.01}
+                          </span>
+                          <span className="px-2 py-0.5 rounded" style={{ background: BN.surface2, color: BN.text }}>
+                            {session.settings?.autoSlTp !== false ? 'SL/TP Auto ATR' : `SL ${session.settings?.slPercent || 1.5}% / TP ${session.settings?.tpPercent || 2.5}%`}
+                          </span>
+                          {(session.settings?.symbols || []).slice(0, 4).map(s => (
+                            <span key={s} className="px-1.5 py-0.5 rounded text-[10px] font-semibold" style={{ background: BN.surface2, color: BN.yellow }}>{s}</span>
                           ))}
                         </div>
-                        <div className="flex gap-2">
+                        <div className="flex gap-2 flex-wrap">
+                          <BnButton
+                            variant="dark"
+                            size="sm"
+                            onClick={() => setEditSessionModal({
+                              sessionId: session._id,
+                              robotName: robot?.name || session.robotKey,
+                              market: session.market,
+                              sizingMode: session.settings?.sizingMode || 'lot',
+                              lotSize: session.settings?.lotSize || 0.01,
+                              autoSlTp: session.settings?.autoSlTp !== false,
+                              slPercent: session.settings?.slPercent || 1.5,
+                              tpPercent: session.settings?.tpPercent || 2.5,
+                              maxTradesPerDay: session.risk?.maxTradesPerDay || 20,
+                              maxOpenTrades: session.settings?.maxOpenTrades || 3,
+                              leverage: session.settings?.leverage || 5,
+                            })}
+                          >
+                            <Settings className="h-3 w-3" /> Lot / SL / TP
+                          </BnButton>
                           {paused ? (
                             <BnButton variant="success" size="sm" className="flex-1" onClick={() => handleResume(session._id)}><Play className="h-3 w-3" /> Reprendre</BnButton>
                           ) : (
@@ -1173,6 +1291,50 @@ export default function DashboardBinance() {
               ) : <p className="text-center py-8" style={{ color: BN.sub }}>Aucune donnée disponible.</p>}
             </div>
           </BnCard>
+        )}
+        {/* ── Modal Modification Lot, SL & TP d'une session active ── */}
+        {editSessionModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+            <form onSubmit={handleSaveSessionEdit} className="w-full max-w-md rounded-2xl p-5 space-y-4 shadow-2xl" style={{ background: BN.surface, border: `1px solid ${BN.border}` }}>
+              <div className="flex items-center justify-between pb-2" style={{ borderBottom: `1px solid ${BN.border}` }}>
+                <div>
+                  <h3 className="font-bold text-sm" style={{ color: BN.text }}>Modifier Lot, SL &amp; TP</h3>
+                  <p className="text-xs" style={{ color: BN.yellow }}>{editSessionModal.robotName}</p>
+                </div>
+                <button type="button" onClick={() => setEditSessionModal(null)} className="text-xs px-2 py-1 rounded" style={{ color: BN.sub }}>✕</button>
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block mb-1" style={{ color: BN.sub }}>Lot (std 0.01 = 10 USDT)</label>
+                  <BnInput type="number" step="0.01" min="0.01" max="50" value={editSessionModal.lotSize} onChange={(e) => setEditSessionModal(m => ({ ...m, sizingMode: 'lot', lotSize: +e.target.value }))} className="h-9 text-xs font-mono" />
+                </div>
+                <div>
+                  <label className="block mb-1" style={{ color: BN.sub }}>Max Trades / Jour</label>
+                  <BnInput type="number" min="1" max="200" value={editSessionModal.maxTradesPerDay} onChange={(e) => setEditSessionModal(m => ({ ...m, maxTradesPerDay: +e.target.value }))} className="h-9 text-xs font-mono" />
+                </div>
+              </div>
+              <label className="flex items-center gap-2 text-xs p-2.5 rounded-lg cursor-pointer" style={{ background: BN.surface2, color: BN.text }}>
+                <input type="checkbox" checked={editSessionModal.autoSlTp} onChange={(e) => setEditSessionModal(m => ({ ...m, autoSlTp: e.target.checked }))} className="accent-yellow-400" />
+                <span className="font-semibold" style={{ color: BN.yellow }}>SL &amp; TP Automatique (ATR)</span>
+              </label>
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block mb-1" style={{ color: BN.sub }}>Stop Loss (%)</label>
+                  <BnInput type="number" step="0.1" min="0.2" max="25" disabled={editSessionModal.autoSlTp} value={editSessionModal.slPercent} onChange={(e) => setEditSessionModal(m => ({ ...m, slPercent: +e.target.value }))} className="h-9 text-xs font-mono disabled:opacity-45" />
+                </div>
+                <div>
+                  <label className="block mb-1" style={{ color: BN.sub }}>Take Profit (%)</label>
+                  <BnInput type="number" step="0.1" min="0.2" max="50" disabled={editSessionModal.autoSlTp} value={editSessionModal.tpPercent} onChange={(e) => setEditSessionModal(m => ({ ...m, tpPercent: +e.target.value }))} className="h-9 text-xs font-mono disabled:opacity-45" />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2" style={{ borderTop: `1px solid ${BN.border}` }}>
+                <BnButton type="button" variant="ghost" size="sm" onClick={() => setEditSessionModal(null)}>Annuler</BnButton>
+                <BnButton type="submit" variant="primary" size="sm" disabled={savingSessionEdit}>
+                  {savingSessionEdit ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Enregistrer'}
+                </BnButton>
+              </div>
+            </form>
+          </div>
         )}
       </div>
     </BnPage>

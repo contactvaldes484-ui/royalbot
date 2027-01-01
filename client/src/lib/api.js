@@ -206,6 +206,7 @@ export const binanceAPI = {
   stopSession:      (id) => api.post(`/binance/sessions/${id}/stop`),
   pauseSession:     (id) => api.post(`/binance/sessions/${id}/pause`),
   resumeSession:    (id) => api.post(`/binance/sessions/${id}/resume`),
+  updateSessionSettings: (id, data) => api.patch(`/binance/sessions/${id}/settings`, data),
   getSessions:      () => api.get('/binance/sessions'),
   getSessionTrades: (id) => api.get(`/binance/sessions/${id}/trades`),
   getSessionLogs:   (id) => api.get(`/binance/sessions/${id}/logs`),

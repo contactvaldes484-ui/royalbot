@@ -11,7 +11,7 @@ class RiskManager {
    * Toujours plafonné par le notional maximum autorisé (levier/solde).
    */
   sizePosition({ equity, riskPercent, entryPrice, slPrice, leverage = 1, market,
-                 sizingMode = 'risk', fixedNotionalUsd = 0, lotMultiplier = 1 }) {
+                 sizingMode = 'lot', lotSize = 0.01, fixedNotionalUsd = 0, lotMultiplier = 1 }) {
     if (!slPrice || slPrice <= 0) throw new Error('RISK_NO_SL: Stop Loss obligatoire — trade refusé.');
     const slDistance = Math.abs(entryPrice - slPrice);
     if (slDistance <= 0) throw new Error('RISK_BAD_SL: distance SL nulle.');
@@ -19,7 +19,12 @@ class RiskManager {
     const maxNotional = market === 'futures' ? equity * leverage * 0.95 : equity * 0.98;
     let qty;
 
-    if (sizingMode === 'fixed' && fixedNotionalUsd > 0) {
+    if (sizingMode === 'lot' && Number(lotSize) > 0) {
+      // Lot standard crypto : 0.01 lot = 10 USDT notional (compatible petits comptes dès $10), 0.05 = 50 USDT, etc.
+      const desiredNotional = Math.max(5.5, Number(lotSize) * 1000);
+      const notional = Math.min(desiredNotional, maxNotional);
+      qty = notional / entryPrice;
+    } else if (sizingMode === 'fixed' && fixedNotionalUsd > 0) {
       const notional = Math.min(fixedNotionalUsd, maxNotional);
       qty = notional / entryPrice;
     } else {

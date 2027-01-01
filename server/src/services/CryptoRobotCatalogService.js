@@ -24,11 +24,40 @@ class CryptoRobotCatalogService {
       const count = await CryptoRobotConfig.countDocuments();
       if (count === 0) {
         await this.seedDefaultBots();
+      } else {
+        await this.ensureMissingDefaultBots();
       }
       await this.reloadAll();
       console.log(`🤖 CryptoRobotCatalog: ${this.runtimeStrategies.size} robot(s) crypto chargés`);
     } catch (err) {
       console.error('CryptoRobotCatalog init error:', err.message);
+    }
+  }
+
+  /** Ajoute automatiquement tout nouveau robot intégré manquant sans écraser les robots existants */
+  async ensureMissingDefaultBots() {
+    for (let i = 0; i < ROBOT_CATALOG.length; i++) {
+      const r = ROBOT_CATALOG[i];
+      const exists = await CryptoRobotConfig.exists({ key: r.key });
+      if (!exists) {
+        const doc = await CryptoRobotConfig.create({
+          key: r.key,
+          name: r.name,
+          tier: r.tier,
+          badge: r.badge,
+          strategyTitle: r.strategy,
+          markets: r.markets,
+          symbols: r.symbols,
+          timeframe: r.timeframe,
+          minCapital: r.minCapital,
+          winRate: r.winRate,
+          strategyMode: 'builtin',
+          isDefault: true,
+          order: i,
+          isActive: true,
+        }).catch(() => null);
+        if (doc) this._registerBotInRuntime(doc);
+      }
     }
   }
 

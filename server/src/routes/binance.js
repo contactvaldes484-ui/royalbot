@@ -142,6 +142,7 @@ router.delete('/accounts/:id', authenticate, async (req, res) => {
 // ── Catalogue robots ───────────────────────────────────────────
 router.get('/robots', authenticate, async (req, res) => {
   try {
+    await cryptoCatalog.ensureMissingDefaultBots().catch(() => {});
     const robots = await cryptoCatalog.getRobots();
     res.json({ robots });
   } catch (err) {
@@ -209,6 +210,29 @@ router.post('/sessions/:id/pause', authenticate, async (req, res) => {
 router.post('/sessions/:id/resume', authenticate, async (req, res) => {
   try { res.json({ session: await robotEngine.resumeSession(req.params.id, req.user._id) }); }
   catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// Modifier Lot (0.01), SL %, TP %, Auto SL/TP, Max Trades/Jour sur une session Crypto active
+router.patch('/sessions/:id/settings', authenticate, async (req, res) => {
+  try {
+    const session = await RobotSession.findOne({ _id: req.params.id, user: req.user._id });
+    if (!session) return res.status(404).json({ error: 'Session introuvable.' });
+
+    const { sizingMode, lotSize, autoSlTp, slPercent, tpPercent, maxTradesPerDay, maxOpenTrades, leverage } = req.body;
+    if (sizingMode && ['lot', 'risk', 'fixed', 'multiplier'].includes(sizingMode)) session.settings.sizingMode = sizingMode;
+    if (lotSize !== undefined) session.settings.lotSize = Math.max(0.01, Math.min(50, Number(lotSize)));
+    if (autoSlTp !== undefined) session.settings.autoSlTp = Boolean(autoSlTp);
+    if (slPercent !== undefined) session.settings.slPercent = Math.max(0.15, Math.min(25, Number(slPercent)));
+    if (tpPercent !== undefined) session.settings.tpPercent = Math.max(0.15, Math.min(50, Number(tpPercent)));
+    if (maxOpenTrades !== undefined) session.settings.maxOpenTrades = Math.max(1, Math.min(10, parseInt(maxOpenTrades, 10)));
+    if (leverage !== undefined && session.market === 'futures') session.settings.leverage = Math.max(1, Math.min(50, parseInt(leverage, 10)));
+    if (maxTradesPerDay !== undefined) session.risk.maxTradesPerDay = Math.max(1, Math.min(200, parseInt(maxTradesPerDay, 10)));
+
+    await session.save();
+    res.json({ session, message: 'Paramètres Lot, SL et TP mis à jour ✅' });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
 });
 
 // ── Cache prix temps réel (4s) pour calculer le PnL flottant des trades ouverts ──

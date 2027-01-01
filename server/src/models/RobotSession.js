@@ -15,12 +15,23 @@ const RobotSessionSchema = new mongoose.Schema({
     maxOpenTrades: { type: Number, default: 2 },
     timeframe:     { type: String, default: '5m' },
     // Ajustement des lots par l'utilisateur :
-    //  - 'risk'       : taille = (equity * risk%) / distance SL   (défaut)
+    //  - 'lot'        : lot standard (défaut 0.01 = 10 USDT, 0.02 = 20 USDT, modifiable)
+    //  - 'risk'       : taille = (equity * risk%) / distance SL
     //  - 'fixed'      : taille = fixedNotionalUsd (montant fixe en USDT par trade)
     //  - 'multiplier' : taille = base 'risk' × lotMultiplier
-    sizingMode:       { type: String, enum: ['risk', 'fixed', 'multiplier'], default: 'risk' },
-    fixedNotionalUsd: { type: Number, default: 0 },   // utilisé si sizingMode = 'fixed'
-    lotMultiplier:    { type: Number, default: 1 },   // utilisé si sizingMode = 'multiplier'
+    sizingMode:       { type: String, enum: ['lot', 'risk', 'fixed', 'multiplier'], default: 'lot' },
+    lotSize:          { type: Number, default: 0.01 }, // Lot standard 0.01 (10 USDT), modifiable
+    fixedNotionalUsd: { type: Number, default: 0 },    // utilisé si sizingMode = 'fixed'
+    lotMultiplier:    { type: Number, default: 1 },    // utilisé si sizingMode = 'multiplier'
+    // SL / TP automatique (ATR) ou personnalisé par l'utilisateur (%)
+    autoSlTp:         { type: Boolean, default: true },
+    slPercent:        { type: Number, default: 1.5 },  // Stop Loss manuel (%) si autoSlTp = false
+    tpPercent:        { type: Number, default: 2.5 },  // Take Profit manuel (%) si autoSlTp = false
+    // Paramètres Grid protégé (pour crypto_smart_grid_m5)
+    gridEnabled:      { type: Boolean, default: false },
+    gridMaxLevels:    { type: Number, default: 3 },
+    gridStepPct:      { type: Number, default: 0.012 },
+    gridTpPct:        { type: Number, default: 0.014 },
   },
 
   risk: {

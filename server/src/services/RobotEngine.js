@@ -14,6 +14,8 @@ const { MIN_DEPOSIT_USDT } = require('../config/binanceRobots');
 // Catalogue robot → marché/symbols Binance/timeframe/intervalle poll
 // NB: Binance n'a ni Forex ni XAUUSD → remappé sur paires crypto USDT.
 const ROBOT_CONFIG = {
+  crypto_smart_grid_m5: { tf: '5m', poll: 10000, symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT'] },
+  crypto_daily_apex_m5: { tf: '5m', poll: 10000, symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT'] },
   free_trend:        { tf: '5m',  poll: 20000, symbols: ['BTCUSDT', 'ETHUSDT', 'BNBUSDT'] },
   starter_smc:       { tf: '15m', poll: 15000, symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'] },
   starter_scalper:   { tf: '5m',  poll: 12000, symbols: ['BTCUSDT', 'ETHUSDT'] },
@@ -67,8 +69,13 @@ class RobotEngine {
       throw new Error(`Solde ${market} insuffisant : ${Number(equity || 0).toFixed(2)} USDT. Minimum requis : ${MIN_DEPOSIT_USDT} USDT.`);
     }
 
-    // Normalisation du mode de taille de lot choisi par l'utilisateur
-    const sizingMode = ['risk', 'fixed', 'multiplier'].includes(overrides.sizingMode) ? overrides.sizingMode : 'risk';
+    // Normalisation du mode de taille de lot choisi par l'utilisateur (lot standard 0.01 par défaut)
+    const sizingMode = ['lot', 'risk', 'fixed', 'multiplier'].includes(overrides.sizingMode) ? overrides.sizingMode : 'lot';
+    const lotSize = Math.max(0.01, Math.min(50, Number(overrides.lotSize || 0.01)));
+    const autoSlTp = overrides.autoSlTp !== false && overrides.autoSlTp !== 'false';
+    const slPercent = Math.max(0.15, Math.min(25, Number(overrides.slPercent || 1.5)));
+    const tpPercent = Math.max(0.15, Math.min(50, Number(overrides.tpPercent || 2.5)));
+    const isGridBot = robotKey === 'crypto_smart_grid_m5';
 
     const sessionData = {
       user: userId,
@@ -80,11 +87,19 @@ class RobotEngine {
       settings: {
         symbols: overrides.symbols || cfg.symbols,
         leverage: overrides.leverage || (market === 'futures' ? 5 : 1),
-        maxOpenTrades: overrides.maxOpenTrades || 2,
+        maxOpenTrades: Math.max(isGridBot ? 3 : 1, Number(overrides.maxOpenTrades || (isGridBot ? 3 : 2))),
         timeframe: cfg.tf,
         sizingMode,
+        lotSize,
         fixedNotionalUsd: sizingMode === 'fixed' ? Math.max(0, Number(overrides.fixedNotionalUsd) || 0) : 0,
         lotMultiplier: sizingMode === 'multiplier' ? Math.max(0.1, Number(overrides.lotMultiplier) || 1) : 1,
+        autoSlTp,
+        slPercent,
+        tpPercent,
+        gridEnabled: isGridBot,
+        gridMaxLevels: isGridBot ? 3 : 1,
+        gridStepPct: 0.012,
+        gridTpPct: 0.014,
       },
       risk: { ...(overrides.risk || {}) },
       stats: { startEquity: equity, peakEquity: equity, lastResetDay: new Date().toISOString().slice(0, 10) },
@@ -145,7 +160,53 @@ class RobotEngine {
         } catch (_) { equity = session.stats.startEquity || 0; }
       }
 
-      const openTrades = await BinanceTrade.find({ session: session._id, status: 'open' });
+      const openTrades = await BinanceTrade.find({ session: session._id, status: 'open' }).sort({ openedAt: -1 });
+      const startOfDay = new Date(`${today}T00:00:00.000Z`);
+      const tradesToday = await BinanceTrade.countDocuments({ session: session._id, openedAt: { $gte: startOfDay } });
+
+      // ── PROTECTED CRYPTO GRID SCALE-IN (L2 / L3 + UNIFIED BASKET TP) ──
+      const isGridSession = Boolean(session.settings?.gridEnabled || session.robotKey === 'crypto_smart_grid_m5');
+      if (isGridSession && openTrades.length > 0 && openTrades.length < (session.settings?.gridMaxLevels || 3)) {
+        const anchor = openTrades[openTrades.length - 1];
+        const newest = openTrades[0];
+        const symTrades = openTrades.filter((t) => t.symbol === anchor.symbol);
+        if (symTrades.length < (session.settings?.gridMaxLevels || 3) && anchor.sl) {
+          try {
+            const klines = session.exchange === 'bybit'
+              ? await bx.getKlines(session.market === 'futures' ? 'linear' : 'spot', anchor.symbol, cfg.tf, 5)
+              : await bx.getKlines(session.market, anchor.symbol, cfg.tf, 5);
+            const livePx = Number(klines?.[klines.length - 1]?.[4] || 0);
+            const stepPct = Number(session.settings?.gridStepPct || 0.012);
+            const nextTrig = anchor.side === 'BUY'
+              ? Number(newest.entryPrice) * (1 - stepPct)
+              : Number(newest.entryPrice) * (1 + stepPct);
+            const insideSl = anchor.side === 'BUY' ? nextTrig > Number(anchor.sl) * 1.002 : nextTrig < Number(anchor.sl) * 0.998;
+            const hit = livePx > 0 && (anchor.side === 'BUY' ? livePx <= nextTrig : livePx >= nextTrig);
+            if (insideSl && hit) {
+              const allEntries = [...symTrades.map((t) => Number(t.entryPrice)), livePx];
+              const avgEntry = allEntries.reduce((a, b) => a + b, 0) / allEntries.length;
+              const tpPct = Number(session.settings?.gridTpPct || 0.014) * 0.80;
+              const unifiedTp = Number((anchor.side === 'BUY' ? avgEntry * (1 + tpPct) : avgEntry * (1 - tpPct)).toFixed(6));
+              const addSignal = {
+                type: anchor.side === 'BUY' ? 'buy' : 'sell',
+                entryPrice: livePx,
+                sl: Number(anchor.sl),
+                tp: unifiedTp,
+                reason: `Crypto_Grid_M5_L${symTrades.length + 1}/${session.settings?.gridMaxLevels || 3}|TP_Panier=${unifiedTp}`,
+              };
+              const opened = await execService.openFromSignal({ session, symbol: anchor.symbol, signal: addSignal, equity });
+              if (opened) {
+                await BinanceTrade.updateMany(
+                  { session: session._id, symbol: anchor.symbol, status: 'open' },
+                  { $set: { tp: unifiedTp } }
+                ).catch(() => {});
+              }
+              return;
+            }
+          } catch (_) {}
+        }
+      }
+
       if (openTrades.length >= session.settings.maxOpenTrades) return;
 
       for (const symbol of session.settings.symbols) {
@@ -158,11 +219,19 @@ class RobotEngine {
           klines = await bx.getKlines(session.market, symbol, cfg.tf, 200);
         }
         const tick = this._klinesToTick(klines);
-        const signal = stratFn(tick);
+        const signal = stratFn(tick, { tradesToday, symbol, market: session.market });
         if (!signal) continue;
 
         signal.entryPrice = tick.closes[tick.closes.length - 1];
         if (session.market === 'spot' && signal.type === 'sell') continue; // pas de short en spot
+
+        if (signal.gridConfig?.enabled) {
+          session.settings.gridEnabled = true;
+          session.settings.gridMaxLevels = signal.gridConfig.maxLevels || 3;
+          session.settings.gridStepPct = signal.gridConfig.stepPct || 0.012;
+          session.settings.gridTpPct = signal.gridConfig.tpPct || 0.014;
+          await session.save().catch(() => {});
+        }
 
         await execService.openFromSignal({ session, symbol, signal, equity });
         break; // un nouveau trade par tick
@@ -173,11 +242,11 @@ class RobotEngine {
   }
 
   _klinesToTick(klines) {
-    const closes = [], highs = [], lows = [], volumes = [];
+    const opens = [], closes = [], highs = [], lows = [], volumes = [], timestamps = [];
     for (const k of klines) {
-      highs.push(+k[2]); lows.push(+k[3]); closes.push(+k[4]); volumes.push(+k[5]);
+      timestamps.push(+k[0]); opens.push(+k[1]); highs.push(+k[2]); lows.push(+k[3]); closes.push(+k[4]); volumes.push(+k[5]);
     }
-    return { closes, highs, lows, volumes, bid: closes[closes.length - 1], ask: closes[closes.length - 1] };
+    return { opens, closes, highs, lows, volumes, timestamps, bid: closes[closes.length - 1], ask: closes[closes.length - 1] };
   }
 
   async stopSession(sessionId, userId) {

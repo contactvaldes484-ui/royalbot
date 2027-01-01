@@ -38,6 +38,14 @@ class TradeExecutionService {
     const side = signal.type === 'buy' ? 'BUY' : 'SELL';
     const entry = signal.entryPrice;
 
+    // Respecter SL / TP manuel (%) si l'utilisateur a désactivé SL/TP Automatique
+    if (session.settings?.autoSlTp === false) {
+      const customSlPct = Math.max(0.15, Math.min(25, Number(session.settings.slPercent || 1.5))) / 100;
+      const customTpPct = Math.max(0.15, Math.min(50, Number(session.settings.tpPercent || 2.5))) / 100;
+      signal.sl = Number((side === 'BUY' ? entry * (1 - customSlPct) : entry * (1 + customSlPct)).toFixed(6));
+      signal.tp = Number((side === 'BUY' ? entry * (1 + customTpPct) : entry * (1 - customTpPct)).toFixed(6));
+    }
+
     let qty;
     try {
       qty = RiskManager.sizePosition({
@@ -45,6 +53,7 @@ class TradeExecutionService {
         entryPrice: entry, slPrice: signal.sl,
         leverage: session.settings.leverage, market,
         sizingMode: session.settings.sizingMode,
+        lotSize: session.settings.lotSize,
         fixedNotionalUsd: session.settings.fixedNotionalUsd,
         lotMultiplier: session.settings.lotMultiplier,
       });
